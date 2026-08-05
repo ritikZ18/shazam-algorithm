@@ -1,0 +1,54 @@
+name: shazam-algorithm
+
+services:
+  engine:
+    build:
+      context: ./backend-engine
+      dockerfile: Dockerfile
+    image: shazam-engine:dev
+    container_name: shazam-engine
+    ports:
+      - "${ENGINE_PORT:-5000}:5000"
+    volumes:
+      # Fingerprint index + downloaded originals. Survives rebuilds.
+      - ./data:/data
+      # Test audio, read-only, so `engine find /testdata/audio/x.wav` works
+      # against the container without copying files in.
+      - ./backend-engine/testdata:/testdata:ro
+    environment:
+      ENGINE_DB_PATH: /data/index.db
+      ENGINE_DOWNLOAD_DIR: /data/downloads
+      ENGINE_LOG_LEVEL: ${ENGINE_LOG_LEVEL:-info}
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
+      SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
+    restart: unless-stopped
+
+  # Enabled from Phase 11. Until then the frontend runs on the host with
+  # `npm run dev` and talks to the engine on :5000.
+  #
+  # frontend:
+  #   build:
+  #     context: ./frontend
+  #   ports:
+  #     - "3000:3000"
+  #   environment:
+  #     VITE_API_URL: http://localhost:5000
+  #   depends_on:
+  #     - engine
+
+  # Enabled from Phase 10, when SQLite stops being comfortable (~1-5k songs).
+  #
+  # postgres:
+  #   image: postgres:16-alpine
+  #   environment:
+  #     POSTGRES_DB: shazam
+  #     POSTGRES_USER: shazam
+  #     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shazam}
+  #   volumes:
+  #     - pgdata:/var/lib/postgresql/data
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "pg_isready -U shazam"]
+  #     interval: 10s
+
+# volumes:
+#   pgdata:

@@ -1,0 +1,144 @@
+// Command engine is the entrypoint for the shazam-algorithm recognition engine.
+//
+// It bundles every operator-facing action behind subcommands so there is a single
+// binary to build, ship and run:
+//
+//	engine index   <dir>     build the fingerprint index from local audio
+//	engine find    <file>    identify a recording
+//	engine fetch   <song-id> download the original recording for a matched song
+//	engine serve             run the HTTP + WebSocket API
+//	engine stats             report index statistics
+//	engine erase   <what>    clear fingerprints and/or songs
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+)
+
+var errNotImplemented = errors.New("not implemented yet")
+
+type command struct {
+	name    string
+	summary string
+	run     func(ctx context.Context, args []string) error
+}
+
+func main() {
+	commands := []command{
+		{"index", "Build the fingerprint index from a directory of audio", runIndex},
+		{"find", "Identify a song from an audio file", runFind},
+		{"fetch", "Download the original recording of a matched song", runFetch},
+		{"serve", "Run the HTTP and WebSocket API server", runServe},
+		{"stats", "Report index statistics", runStats},
+		{"erase", "Clear fingerprints, songs, or everything", runErase},
+	}
+
+	flag.Usage = func() { usage(commands) }
+	flag.Parse()
+
+	if flag.NArg() == 0 {
+		usage(commands)
+		os.Exit(2)
+	}
+
+	// Cancel on SIGINT/SIGTERM so long-running index and serve commands can
+	// shut down cleanly rather than leaving a half-written transaction behind.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	name, args := flag.Arg(0), flag.Args()[1:]
+	for _, c := range commands {
+		if c.name == name {
+			if err := c.run(ctx, args); err != nil {
+				fmt.Fprintf(os.Stderr, "engine %s: %v\n", name, err)
+				os.Exit(1)
+			}
+			return
+		}
+	}
+
+	fmt.Fprintf(os.Stderr, "engine: unknown command %q\n\n", name)
+	usage(commands)
+	os.Exit(2)
+}
+
+func usage(commands []command) {
+	fmt.Fprint(os.Stderr, "shazam-algorithm recognition engine\n\nUsage:\n  engine <command> [flags]\n\nCommands:\n")
+	for _, c := range commands {
+		fmt.Fprintf(os.Stderr, "  %-8s %s\n", c.name, c.summary)
+	}
+	fmt.Fprint(os.Stderr, "\nRun 'engine <command> -h' for command flags.\n")
+}
+
+// runIndex walks a directory, fingerprints every audio file it finds and writes
+// the result to the index. Phase 7.
+func runIndex(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("index", flag.ExitOnError)
+	fs.Int("workers", 0, "concurrent fingerprint workers (0 = NumCPU)")
+	fs.Bool("force", false, "re-index songs that are already present")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	return errNotImplemented
+}
+
+// runFind fingerprints a query recording and reports the ranked matches. Phase 6.
+func runFind(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("find", flag.ExitOnError)
+	fs.Int("limit", 20, "maximum number of matches to report")
+	fs.Bool("debug", false, "write spectrogram and constellation PNGs to ./debug")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	return errNotImplemented
+}
+
+// runFetch resolves a matched song to its best available source and downloads the
+// original recording for the user. Phase 7.
+func runFetch(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("fetch", flag.ExitOnError)
+	fs.String("out", "./data/downloads", "directory to write the downloaded audio to")
+	fs.String("format", "mp3", "output audio format (mp3, m4a, opus, wav, flac)")
+	fs.String("quality", "0", "yt-dlp audio quality (0 = best)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	return errNotImplemented
+}
+
+// runServe starts the API server. Phase 8.
+func runServe(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	fs.Int("port", 5000, "port to listen on")
+	fs.String("host", "0.0.0.0", "address to bind")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	return errNotImplemented
+}
+
+// runStats reports index size, song count and hash distribution. Phase 5.
+func runStats(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("stats", flag.ExitOnError)
+	fs.Bool("collisions", false, "include the hash collision histogram")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	return errNotImplemented
+}
+
+// runErase clears stored data. Phase 5.
+func runErase(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("erase", flag.ExitOnError)
+	fs.Bool("yes", false, "skip the confirmation prompt")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	return errNotImplemented
+}
