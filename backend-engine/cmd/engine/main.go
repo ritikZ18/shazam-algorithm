@@ -26,6 +26,7 @@ import (
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/audio"
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/config"
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/dsp"
+	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/fingerprint"
 )
 
 var errNotImplemented = errors.New("not implemented yet")
@@ -164,6 +165,7 @@ func runSpectrogram(ctx context.Context, args []string) error {
 	out := fs.String("out", "", "output PNG path (default: debug/<name>.png)")
 	from := fs.Float64("from", 0, "start offset in seconds")
 	duration := fs.Float64("duration", 0, "seconds to render (0 = to the end)")
+	peaks := fs.Bool("peaks", false, "overlay the extracted constellation peaks")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -200,14 +202,34 @@ func runSpectrogram(ctx context.Context, args []string) error {
 	target := *out
 	if target == "" {
 		base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+		if *peaks {
+			base += "-peaks"
+		}
 		target = dsp.DebugPath(base + ".png")
-	}
-	if err := dsp.SaveSpectrogramPNG(target, spec); err != nil {
-		return err
 	}
 
 	fmt.Printf("%s\n  %s\n  source: %.1fs, %d Hz, %d channel(s), peak %.3f\n",
 		target, dsp.SpectrogramSummary(spec, cfg.DSP),
 		decoded.Duration, decoded.SampleRate, decoded.Channels, decoded.Peak())
-	return nil
+
+	if !*peaks {
+		return dsp.SaveSpectrogramPNG(target, spec)
+	}
+
+	found, err := fingerprint.ExtractPeaks(spec, cfg.DSP)
+	if err != nil {
+		return err
+	}
+	seconds := float64(len(spec)) * cfg.DSP.FrameDuration()
+	fmt.Printf("  %s\n", fingerprint.Summary(found, seconds))
+
+	// Density is the dial that propagates into hashes/sec, index size and query
+	// cost, so it is worth saying out loud when it leaves the useful range rather
+	// than leaving it to be discovered as poor recall in Phase 6.
+	if d := fingerprint.Density(found, seconds); d < 10 || d > 60 {
+		fmt.Fprintf(os.Stderr,
+			"  warning: %.1f peaks/sec is outside the useful 10-60 range\n", d)
+	}
+
+	return fingerprint.SaveConstellationPNG(target, spec, found, cfg.DSP)
 }
