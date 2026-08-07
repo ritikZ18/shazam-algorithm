@@ -109,6 +109,19 @@ export function resetEngineUrl(): void {
   clearState(STORAGE_KEY);
 }
 
+/**
+ * Forget the engine entirely — address and key.
+ *
+ * Separate from resetEngineUrl because "point somewhere else" and "sign this
+ * device out" are different intents: the first keeps the key, the second must
+ * not, or the next person to use the browser inherits it.
+ */
+export function forgetEngine(): void {
+  cached = null;
+  clearState(STORAGE_KEY);
+  clearState(KEY_STORAGE_KEY);
+}
+
 /** True when the address came from a query parameter or the settings dialog. */
 export function isEngineUrlOverridden(): boolean {
   const stored = loadState<string | null>(STORAGE_KEY, null);

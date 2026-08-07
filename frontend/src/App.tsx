@@ -284,6 +284,7 @@ export default function App() {
         online={engineOnline}
         historyCount={history.entries.length}
         onOpenHistory={() => setHistoryOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       {stats.error && (
@@ -488,6 +489,13 @@ export default function App() {
           recognition.reset();
           stats.refresh();
           toast('Engine address updated');
+        }}
+        onDisconnect={() => {
+          // Releasing the latch is what sends the app back to the connect
+          // screen; the stored address and key are already gone by this point.
+          stopListening();
+          recognition.reset();
+          setEverConnected(false);
         }}
       />
 

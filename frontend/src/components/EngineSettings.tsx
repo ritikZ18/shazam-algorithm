@@ -4,6 +4,7 @@ import { Icon } from './Icon';
 import {
   buildDefaultEngineUrl,
   engineUrl,
+  forgetEngine,
   isEngineUrlOverridden,
   resetEngineUrl,
   setEngineUrl,
@@ -24,19 +25,24 @@ export function EngineSettings({
   open,
   onClose,
   onSaved,
+  onDisconnect,
 }: {
   open: boolean;
   onClose: () => void;
   onSaved: () => void;
+  /** Clears the stored engine and returns to the connect screen. */
+  onDisconnect: () => void;
 }) {
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
     setValue(engineUrl());
     setError(null);
+    setConfirmingDisconnect(false);
     // Focusing the field is the whole interaction — the user arrived here to
     // paste something.
     const timer = window.setTimeout(() => inputRef.current?.select(), 50);
@@ -153,6 +159,45 @@ export function EngineSettings({
               <Icon name="restart" size={15} />
               Reset
             </Button>
+          )}
+        </div>
+
+        <div className="mt-4 border-t border-violet-600/12 pt-3">
+          {confirmingDisconnect ? (
+            <div className="space-y-2">
+              <p className="text-[12px] text-violet-600">
+                This forgets the address and the access key on this device. Your
+                history stays.
+              </p>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => {
+                    forgetEngine();
+                    onDisconnect();
+                    onClose();
+                  }}
+                >
+                  Disconnect
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setConfirmingDisconnect(false)}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmingDisconnect(true)}
+              className="text-[12px] font-medium text-violet-600 underline underline-offset-2"
+            >
+              Disconnect this device
+            </button>
           )}
         </div>
       </div>

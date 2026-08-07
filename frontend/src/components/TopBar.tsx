@@ -11,11 +11,13 @@ export function TopBar({
   stats,
   online,
   onOpenHistory,
+  onOpenSettings,
   historyCount,
 }: {
   stats: EngineStats | null;
   online: boolean;
   onOpenHistory: () => void;
+  onOpenSettings: () => void;
   historyCount: number;
 }) {
   return (
@@ -39,17 +41,22 @@ export function TopBar({
             </span>
           )}
 
-          <span className="flex items-center gap-1.5">
+          {/* The connection indicator is the control for the connection. Tapping
+              the thing that reports a state to change that state is where people
+              look first, and it saves a settings screen nobody would find. */}
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label={`Engine ${online ? 'connected' : 'unreachable'} — change connection`}
+            className="flex min-h-11 items-center gap-1.5 rounded-md px-1 sm:min-h-0"
+          >
             <span
               className={`size-2 rounded-full ${
                 online ? 'bg-[var(--color-ok)]' : 'bg-[var(--color-bad)]'
               }`}
             />
             <span className="hidden sm:inline">{online ? 'ready' : 'offline'}</span>
-            <span className="sr-only">
-              {online ? 'Engine is ready' : 'Engine is unreachable'}
-            </span>
-          </span>
+          </button>
 
           <button
             type="button"
