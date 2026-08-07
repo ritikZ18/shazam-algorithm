@@ -245,6 +245,16 @@ export default function App() {
   // the spectrogram draws and the orb reacts. Only matching is unavailable.
   const listening = mic.state === 'active';
   const previewing = recognition.phase === 'preview';
+
+  // Nothing but the microphone and the spectrum until an attempt has run.
+  //
+  // Results, telemetry and the histogram are all readouts of a recognition that
+  // has not happened yet — on first load they are three tiles of em-dashes and
+  // empty states, which is a lot of screen spent saying "nothing here". Holding
+  // them back keeps the idle screen to the one thing there is to do, and means
+  // the reveal itself marks that something was measured.
+  const hasAttempted =
+    recognition.phase !== 'idle' || fileResult !== null || fileBusy;
   const matches = fileResult?.matches ?? recognition.matches;
   const confidence = fileResult?.confidence ?? recognition.confidence;
   const topMatch = matches[0];
@@ -411,10 +421,25 @@ export default function App() {
           </Tile>
         )}
 
-        {/* ---- Results. The tallest tile, and the only one that scrolls. ---- */}
-        {/* Spans every row of the left stack, so the results column is one tall
-            tile rather than something that has to line up with the tiles beside
-            it. It is also the only tile allowed to scroll. */}
+        {/* ---- Spectrum. Always present: it is live the moment the mic opens,
+                 and it is the other half of "the mic thing and the spectrum
+                 thing" that the idle screen is meant to be. ---- */}
+        <Tile
+          label="Spectrum"
+          className={`col-span-2 ${hasAttempted ? 'lg:col-span-5' : 'lg:col-span-5 lg:col-start-4'}`}
+        >
+          <Spectrogram
+            analyser={mic.analyser}
+            active={listening}
+            className="h-16 sm:h-20"
+            theme={theme}
+          />
+        </Tile>
+
+        {/* ---- Everything below is a readout of a recognition, so it appears
+                 only once one has been attempted. ---- */}
+        {hasAttempted && (
+          <>
         <Tile
           label="Top matches"
           className="col-span-2 lg:col-span-7 lg:row-span-4 lg:row-start-1"
@@ -520,16 +545,6 @@ export default function App() {
           </div>
         </Tile>
 
-        {/* ---- Spectrogram. Flush, because it paints its own surface. ---- */}
-        <Tile label="Spectrum" className="col-span-2 lg:col-span-5">
-          <Spectrogram
-            analyser={mic.analyser}
-            active={listening}
-            className="h-16 sm:h-20"
-            theme={theme}
-          />
-        </Tile>
-
         {/* ---- The signature element. Last on mobile, but never cut off. ---- */}
         <Tile label="Offset histogram" className="col-span-2 lg:col-span-5">
           <OffsetHistogram
@@ -543,6 +558,8 @@ export default function App() {
             animate={Boolean(confidence)}
           />
         </Tile>
+          </>
+        )}
 
         <input
           ref={fileInputRef}
