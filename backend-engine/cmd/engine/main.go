@@ -10,6 +10,7 @@
 //	engine stats                 report index statistics
 //	engine erase       <what>    clear fingerprints and/or songs
 //	engine spectrogram <file>    render a spectrogram PNG
+//	engine fingerprint <file>    hash a recording and report the distribution
 package main
 
 import (
@@ -21,8 +22,10 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/api"
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/audio"
@@ -48,6 +51,7 @@ func main() {
 		{"stats", "Report index statistics", runStats},
 		{"erase", "Clear fingerprints, songs, or everything", runErase},
 		{"spectrogram", "Render a spectrogram PNG from an audio file", runSpectrogram},
+		{"fingerprint", "Hash an audio file and report the address distribution", runFingerprint},
 	}
 
 	flag.Usage = func() { usage(commands) }
@@ -275,4 +279,134 @@ func runSpectrogram(ctx context.Context, args []string) error {
 	}
 
 	return fingerprint.SaveConstellationPNG(target, spec, found, cfg.DSP)
+}
+
+// runFingerprint hashes one file and reports what came out.
+//
+// This is the collision-statistics tool. Its job is to answer three questions
+// that no unit test can answer on synthetic audio: how many hashes a real track
+// yields, how much of its address space it actually reaches, and whether any
+// single address is carrying enough of the load to be worthless as evidence. An
+// address produced by a thousand pairs will match every query against this song
+// and distinguish nothing, while costing a full lookup each time.
+//
+// It reads a file and writes nothing, so it is safe to point at anything.
+func runFingerprint(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("fingerprint", flag.ExitOnError)
+	top := fs.Int("top", 10, "how many of the busiest addresses to list")
+	songID := fs.Uint("song", 1, "song ID to stamp on the couples")
+	from := fs.Float64("from", 0, "start offset in seconds")
+	duration := fs.Float64("duration", 0, "seconds to hash (0 = to the end)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: engine fingerprint [flags] <audio-file>")
+	}
+	path := fs.Arg(0)
+
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+
+	decoded, err := audio.DecodeFile(ctx, path, cfg.Audio)
+	if err != nil {
+		return err
+	}
+	if *from > 0 || *duration > 0 {
+		end := decoded.Duration
+		if *duration > 0 {
+			end = *from + *duration
+		}
+		if decoded, err = decoded.Slice(*from, end); err != nil {
+			return err
+		}
+	}
+
+	// Time the hashing separately from the DSP in front of it. The Phase 4 budget
+	// is two seconds for a three-minute track, and a decode that dominates the
+	// total would hide a regression in the part being measured.
+	start := time.Now()
+	spec, err := dsp.Spectrogram(decoded, cfg.DSP)
+	if err != nil {
+		return err
+	}
+	peaks, err := fingerprint.ExtractPeaks(spec, cfg.DSP)
+	if err != nil {
+		return err
+	}
+	dspElapsed := time.Since(start)
+
+	start = time.Now()
+	fps, rep, err := fingerprint.FingerprintReport(peaks, uint32(*songID), cfg.DSP)
+	if err != nil {
+		return err
+	}
+	hashElapsed := time.Since(start)
+
+	counts, _, err := fingerprint.AddressCounts(peaks, cfg.DSP)
+	if err != nil {
+		return err
+	}
+	dist := fingerprint.Distribute(counts)
+
+	seconds := float64(len(spec)) * cfg.DSP.FrameDuration()
+	fmt.Printf("%s\n  source: %.1fs, %d Hz, %d channel(s)\n  %s\n  %s\n  %s\n",
+		path, decoded.Duration, decoded.SampleRate, decoded.Channels,
+		fingerprint.Summary(peaks, seconds), rep, dist)
+	fmt.Printf("  timing: %v spectrogram+peaks, %v hashing\n", dspElapsed, hashElapsed)
+	fmt.Printf("  dsp signature: %s\n", cfg.DSP.Signature())
+
+	if rep.Skipped > 0 {
+		fmt.Fprintf(os.Stderr,
+			"  warning: %d pairs skipped past %d ms — the constellation has a sparse stretch\n",
+			rep.Skipped, fingerprint.MaxDeltaMs)
+	}
+	// The Phase 4 definition of done. Said out loud here rather than left to be
+	// discovered as poor precision in Phase 6.
+	if dist.BusiestShare > 0.01 {
+		fmt.Fprintf(os.Stderr,
+			"  warning: busiest address carries %.2f%% of the pairs, over the 1%% bar\n",
+			100*dist.BusiestShare)
+	}
+
+	if *top <= 0 || len(counts) == 0 {
+		return nil
+	}
+
+	busiest := make([]struct {
+		addr uint32
+		n    int
+	}, 0, len(counts))
+	for addr, n := range counts {
+		busiest = append(busiest, struct {
+			addr uint32
+			n    int
+		}{addr, n})
+	}
+	// Count descending, then address ascending — map order is not an order, and a
+	// listing that reshuffles between runs cannot be diffed.
+	sort.Slice(busiest, func(i, j int) bool {
+		if busiest[i].n != busiest[j].n {
+			return busiest[i].n > busiest[j].n
+		}
+		return busiest[i].addr < busiest[j].addr
+	})
+	if len(busiest) > *top {
+		busiest = busiest[:*top]
+	}
+
+	fmt.Printf("\n  busiest addresses (%d of %d shown)\n", len(busiest), len(counts))
+	fmt.Printf("  %-12s %-28s %8s %8s  %s\n", "address", "decoded", "pairs", "share", "anchor time")
+	for _, b := range busiest {
+		parts := fingerprint.UnpackAddress(b.addr)
+		anchorHz, targetHz := parts.Hz(cfg.DSP)
+		fmt.Printf("  %#08x   %-28s %8d %7.3f%%  %d ms\n",
+			b.addr,
+			fmt.Sprintf("%.0f→%.0f Hz, Δ%dms", anchorHz, targetHz, parts.DeltaMs),
+			b.n, 100*float64(b.n)/float64(dist.Total),
+			fps[b.addr].AnchorTimeMs)
+	}
+	return nil
 }

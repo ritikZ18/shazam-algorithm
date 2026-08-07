@@ -150,7 +150,7 @@ export function Spectrogram({
 
   return (
     <div
-      className={`relative overflow-hidden rounded-xl border border-white/80 ${className}`}
+      className={`relative overflow-hidden rounded-md border border-white/80 ${className}`}
       // The saturated layer the glass panels elsewhere need something to blur.
       style={{ background: 'linear-gradient(180deg, rgba(217,70,239,0.10), rgba(109,40,217,0.16))' }}
     >
