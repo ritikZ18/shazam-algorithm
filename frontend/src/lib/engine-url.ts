@@ -25,9 +25,24 @@ import { loadState, saveState, clearState } from './storage';
  */
 
 const STORAGE_KEY = 'engineUrl';
+const KEY_STORAGE_KEY = 'engineKey';
 
 const BUILD_DEFAULT: string =
   import.meta.env.VITE_ENGINE_URL ?? 'http://localhost:5000';
+
+/**
+ * A build-time access key, for the case where the frontend and the engine are
+ * both yours and the deployment is not public.
+ *
+ * Understand what this is before using it: anything prefixed VITE_ is compiled
+ * into the bundle and served to every visitor, so it is readable by anyone who
+ * opens devtools. It is not a secret. It stops drive-by scanners finding an open
+ * engine; it stops nothing else.
+ *
+ * The real key — the one from DEPLOYMENT.md §5 — is typed in by the person using
+ * the app and stored per device. That one never enters the bundle.
+ */
+const BUILD_KEY: string = import.meta.env.VITE_ENGINE_KEY ?? '';
 
 /** Strip a trailing slash so joining paths never produces a double slash. */
 function normalise(url: string): string {
@@ -103,6 +118,40 @@ export function isEngineUrlOverridden(): boolean {
 /** The address compiled into this build, shown in settings as the reset target. */
 export function buildDefaultEngineUrl(): string {
   return normalise(BUILD_DEFAULT);
+}
+
+/**
+ * The access key sent with every request, or "" when there is none.
+ *
+ * Read fresh each time rather than cached: it is entered during the connect
+ * handshake, and a stale module-level copy would mean the first request after
+ * entering it still went out unauthenticated.
+ */
+export function engineKey(): string {
+  const stored = loadState<string | null>(KEY_STORAGE_KEY, null);
+  return (stored ?? BUILD_KEY).trim();
+}
+
+export function setEngineKey(key: string): void {
+  const trimmed = key.trim();
+  if (trimmed === '') {
+    clearState(KEY_STORAGE_KEY);
+    return;
+  }
+  saveState(KEY_STORAGE_KEY, trimmed);
+}
+
+export function hasEngineKey(): boolean {
+  return engineKey() !== '';
+}
+
+/**
+ * Headers every request carries. Empty when no key is set, so a local engine
+ * with auth switched off needs no special handling.
+ */
+export function engineAuthHeaders(): Record<string, string> {
+  const key = engineKey();
+  return key === '' ? {} : { Authorization: `Bearer ${key}` };
 }
 
 /**

@@ -1,4 +1,4 @@
-import { engineUrl } from './engine-url';
+import { engineAuthHeaders, engineUrl } from './engine-url';
 import type {
   Confidence,
   DownloadFormat,
@@ -46,6 +46,12 @@ async function toApiError(response: Response): Promise<ApiError> {
   }
 
   switch (response.status) {
+    case 401:
+    case 403:
+      return new ApiError(
+        'The engine rejected that access key. Check it and connect again.',
+        response.status,
+      );
     case 413:
       return new ApiError('That recording is too large. Try a shorter clip.', 413);
     case 429: {
@@ -68,7 +74,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const base = engineUrl();
   let response: Response;
   try {
-    response = await fetch(`${base}${path}`, init);
+    response = await fetch(`${base}${path}`, {
+      ...init,
+      headers: { ...engineAuthHeaders(), ...init?.headers },
+    });
   } catch {
     // A network-level failure is indistinguishable from the engine being down,
     // from a tunnel that has stopped, and from a CORS rejection — the browser

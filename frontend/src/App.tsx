@@ -14,6 +14,7 @@ import { Button } from './components/Button';
 import { Icon } from './components/Icon';
 import { HistorySheet } from './components/HistorySheet';
 import { EngineSettings } from './components/EngineSettings';
+import { ConnectGate } from './components/ConnectGate';
 import { ToastStack, type ToastMessage } from './components/Toast';
 
 import { useMicrophone } from './hooks/useMicrophone';
@@ -210,6 +211,18 @@ export default function App() {
   );
 
   // ---------------------------------------------------------------------
+  // Connection gate
+  // ---------------------------------------------------------------------
+
+  // Latched, not derived: the gate guards the first connection only. Once the
+  // engine has answered, a later failure shows the banner instead of throwing the
+  // interface away mid-use.
+  const [everConnected, setEverConnected] = useState(false);
+  useEffect(() => {
+    if (stats.stats) setEverConnected(true);
+  }, [stats.stats]);
+
+  // ---------------------------------------------------------------------
   // Derived view state
   // ---------------------------------------------------------------------
 
@@ -251,6 +264,18 @@ export default function App() {
           : recognition.phase === 'resolved'
             ? 'Identified'
             : 'Tap to identify';
+
+  // Everything past this point calls the engine or displays something it
+  // computed, so there is nothing worth rendering until it has answered once.
+  if (!everConnected) {
+    return (
+      <ConnectGate
+        checking={stats.loading}
+        error={stats.error}
+        onConnect={stats.refresh}
+      />
+    );
+  }
 
   return (
     <div className="page-wash min-h-dvh">
