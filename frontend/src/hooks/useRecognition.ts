@@ -44,6 +44,9 @@ export function useRecognition(): UseRecognition {
 
   const socketRef = useRef<RecognitionSocket | null>(null);
   const samplesSentRef = useRef(0);
+  // Distinguishes "never connected" from "connected then dropped". Those need
+  // different copy and different consequences for the microphone.
+  const openedRef = useRef(false);
   // Phase is read inside socket callbacks, which close over their creation-time
   // value; the ref is the current one.
   const phaseRef = useRef<RecognitionPhase>('idle');
@@ -81,10 +84,22 @@ export function useRecognition(): UseRecognition {
   const handleStatus = useCallback(
     (status: SocketStatus) => {
       setSocketStatus(status);
-      if (status === 'failed' && phaseRef.current !== 'idle') {
-        setError("Lost the connection to the engine. That attempt didn't finish.");
-        setPhaseBoth('error');
+      if (status === 'open') openedRef.current = true;
+      if (status !== 'failed' || phaseRef.current === 'idle') return;
+
+      // A socket that never opened means the engine has no streaming endpoint —
+      // it is not built until Phase 8. Capture, the spectrogram and peak
+      // detection all still work, so dropping into preview keeps the microphone
+      // usable instead of reporting it as broken.
+      //
+      // A socket that opened and *then* dropped is a genuine mid-recognition
+      // failure, and that one is an error.
+      if (!openedRef.current) {
+        setPhaseBoth('preview');
+        return;
       }
+      setError("Lost the connection to the engine. That attempt didn't finish.");
+      setPhaseBoth('error');
     },
     [setPhaseBoth],
   );
@@ -114,6 +129,7 @@ export function useRecognition(): UseRecognition {
     setError(null);
     setBufferedSeconds(0);
     samplesSentRef.current = 0;
+    openedRef.current = false;
     setPhaseBoth('buffering');
     socketRef.current?.connect();
   }, [setPhaseBoth]);
@@ -123,12 +139,17 @@ export function useRecognition(): UseRecognition {
       const current = phaseRef.current;
       if (current === 'idle' || current === 'resolved' || current === 'error') return;
 
-      socketRef.current?.send({
-        type: 'audio',
-        data: encodeFrame(samples),
-        sampleRate,
-        channels: 1,
-      });
+      // In preview there is nothing listening, so encoding and queueing frames
+      // would burn CPU on a phone to fill a ring buffer that gets discarded.
+      // The analyser still feeds the spectrogram and the orb directly.
+      if (current !== 'preview') {
+        socketRef.current?.send({
+          type: 'audio',
+          data: encodeFrame(samples),
+          sampleRate,
+          channels: 1,
+        });
+      }
 
       samplesSentRef.current += samples.length;
       const seconds = samplesSentRef.current / sampleRate;
@@ -139,6 +160,7 @@ export function useRecognition(): UseRecognition {
       if (current === 'buffering' && seconds >= MIN_RECOGNITION_SECONDS) {
         setPhaseBoth('listening');
       }
+      return;
     },
     [setPhaseBoth],
   );
@@ -151,7 +173,10 @@ export function useRecognition(): UseRecognition {
     // silent return to idle: the user asked a question and deserves an answer.
     if (current === 'buffering' || current === 'listening' || current === 'partial') {
       setPhaseBoth('no-match');
+      return;
     }
+    // Preview never asked a question, so it has no answer to give.
+    if (current === 'preview') setPhaseBoth('idle');
   }, [setPhaseBoth]);
 
   return {

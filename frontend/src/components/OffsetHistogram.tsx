@@ -35,11 +35,11 @@ export function OffsetHistogram({
       : 'Offset histogram: no alignment yet';
 
   return (
-    <div className="space-y-1.5">
+    <div className="flex flex-1 flex-col justify-end gap-1.5">
       <div
         role="img"
         aria-label={summary}
-        className="flex h-20 items-end gap-[3px]"
+        className="flex h-14 min-h-14 items-end gap-[2px] sm:h-16 sm:min-h-16"
       >
         {buckets.map((value, i) => {
           const isWinner = i === winningIndex && value > 0;

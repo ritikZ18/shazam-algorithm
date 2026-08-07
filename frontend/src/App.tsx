@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { TopBar } from './components/TopBar';
+import { Tile } from './components/Tile';
 import { ListenOrb, type OrbState } from './components/ListenOrb';
 import { Spectrogram } from './components/Spectrogram';
 import { MetricCard } from './components/MetricCard';
@@ -90,9 +91,16 @@ export default function App() {
   }, [mic.state, startListening, stopListening]);
 
   // The mic keeps running after a result arrives, which wastes battery and keeps
-  // the browser's recording indicator lit for no reason.
+  // the browser's recording indicator lit for no reason. The same applies when
+  // the socket dies: capturing audio nothing is receiving drains the battery and
+  // leaves the recording indicator on with no way to explain it.
   useEffect(() => {
-    if (recognition.phase === 'resolved' && mic.state === 'active') mic.stop();
+    if (
+      (recognition.phase === 'resolved' || recognition.phase === 'error') &&
+      mic.state === 'active'
+    ) {
+      mic.stop();
+    }
   }, [recognition.phase, mic]);
 
   // Commit a finished attempt to history exactly once.
@@ -233,7 +241,10 @@ export default function App() {
 
   const engineOnline = stats.error === null && stats.stats !== null;
   const indexEmpty = stats.stats?.songs === 0;
+  // Preview counts as listening for everything visual: the analyser is live, so
+  // the spectrogram draws and the orb reacts. Only matching is unavailable.
   const listening = mic.state === 'active';
+  const previewing = recognition.phase === 'preview';
   const matches = fileResult?.matches ?? recognition.matches;
   const confidence = fileResult?.confidence ?? recognition.confidence;
   const topMatch = matches[0];
@@ -262,13 +273,20 @@ export default function App() {
     ? 'Microphone unavailable'
     : mic.state === 'requesting'
       ? 'Allow microphone access to continue'
-      : buffering
-        ? `Listening… ${round(recognition.bufferedSeconds, 1)}s of ${MIN_RECOGNITION_SECONDS}s`
-        : listening
-          ? `Listening · ${round(recognition.bufferedSeconds, 1)}s buffered`
-          : recognition.phase === 'resolved'
-            ? 'Identified'
-            : 'Tap to identify';
+      : // The recognition socket failing while the mic is still open produced
+        // "Listening · 0.0s buffered" over a dead connection — the orb claiming
+        // to work while the banner said it had stopped. The error wins.
+        recognition.phase === 'error'
+        ? 'Connection lost'
+        : recognition.phase === 'preview'
+          ? 'Microphone live · matching not available yet'
+          : buffering
+          ? `Listening… ${round(recognition.bufferedSeconds, 1)}s of ${MIN_RECOGNITION_SECONDS}s`
+          : listening
+            ? `Listening · ${round(recognition.bufferedSeconds, 1)}s buffered`
+            : recognition.phase === 'resolved'
+              ? 'Identified'
+              : 'Tap to identify';
 
   // Everything past this point calls the engine or displays something it
   // computed, so there is nothing worth rendering until it has answered once.
@@ -321,180 +339,222 @@ export default function App() {
         <ErrorBanner message={fileError} onDismiss={() => setFileError(null)} />
       )}
 
-      {/* Mobile-first: one column that becomes two at lg. The glass panels sit
-          beside the spectrogram rather than over it, which is why the desktop
-          layout is two columns at all — backdrop-filter over an animating canvas
-          repaints every frame beneath it. */}
-      <main className="mx-auto grid max-w-6xl gap-4 px-4 py-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-6">
-        {/* ---------------- Signal ---------------- */}
-        <section aria-label="Signal" className="space-y-4">
-          {micBlocked ? (
-            <div className="glass-md rounded-lg">
+      {/* Bento.
+          Tiles of varied size packed tightly, rather than full-width cards
+          stacked down the page — which is what keeps the whole interface inside
+          one viewport instead of demanding a scroll to reach the histogram.
+
+          The desktop grid is capped to the viewport height with the results
+          column scrolling internally, so the signal side never moves. On mobile
+          it stacks and the page scrolls normally; forcing a 5-tile bento into
+          640px would shrink everything past legibility. */}
+      <main
+        className="mx-auto grid w-full max-w-6xl auto-rows-min grid-cols-2 gap-2.5 px-3 py-3
+                   lg:h-[calc(100dvh-3.5rem)] lg:grid-cols-12
+                   lg:grid-rows-[minmax(0,1fr)_auto_auto_auto]
+                   lg:gap-3 lg:overflow-hidden lg:px-4 lg:py-4"
+      >
+        {/* ---- Orb. The hero on mobile, a tall tile on desktop. ---- */}
+        {micBlocked ? (
+          <Tile className="col-span-2 lg:col-span-5 lg:row-start-1" label="Microphone">
+            <EmptyState
+              compact
+              icon={mic.state === 'no-device' ? 'alert' : 'microphone'}
+              title={
+                mic.state === 'no-device' ? 'No microphone found' : 'Microphone blocked'
+              }
+              body={
+                mic.error?.message ??
+                "Enable it in your browser's site settings, then try again."
+              }
+              action={
+                <Button size="sm" onClick={() => fileInputRef.current?.click()}>
+                  <Icon name="upload" size={14} />
+                  Use a file
+                </Button>
+              }
+              secondary={
+                <Button variant="ghost" size="sm" onClick={() => void startListening()}>
+                  Try again
+                </Button>
+              }
+            />
+          </Tile>
+        ) : (
+          <Tile
+            className="col-span-2 items-center justify-center lg:col-span-5 lg:row-start-1"
+            tone="flush"
+            padded={false}
+          >
+            <div className="flex flex-1 flex-col items-center justify-center gap-2.5 py-4">
+              <ListenOrb
+                state={orbState}
+                onToggle={toggleListening}
+                analyser={mic.analyser}
+                size="md"
+              />
+              <p
+                className="px-3 text-center text-[13px] font-medium text-brand-700"
+                aria-live="polite"
+              >
+                {statusLine}
+              </p>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Icon name="upload" size={14} />
+                {fileBusy ? 'Identifying…' : 'Use a file'}
+              </Button>
+            </div>
+          </Tile>
+        )}
+
+        {/* ---- Results. The tallest tile, and the only one that scrolls. ---- */}
+        {/* Spans every row of the left stack, so the results column is one tall
+            tile rather than something that has to line up with the tiles beside
+            it. It is also the only tile allowed to scroll. */}
+        <Tile
+          label="Top matches"
+          className="col-span-2 lg:col-span-7 lg:row-span-4 lg:row-start-1"
+        >
+          <div
+            aria-live="polite"
+            className="flex min-h-0 flex-1 flex-col gap-2 lg:overflow-y-auto"
+          >
+            {indexEmpty ? (
               <EmptyState
-                icon={mic.state === 'no-device' ? 'alert' : 'microphone'}
-                title={
-                  mic.state === 'no-device' ? 'No microphone found' : 'Microphone blocked'
-                }
-                body={
-                  mic.error?.message ??
-                  "Enable it in your browser's site settings, then try again."
-                }
+                compact
+                icon="music"
+                title="Nothing indexed yet"
+                body="Fingerprint a folder with ./start.sh --index /testdata/audio, then come back."
                 action={
-                  <Button onClick={() => fileInputRef.current?.click()}>
-                    <Icon name="upload" size={16} />
-                    Use a file instead
-                  </Button>
-                }
-                secondary={
-                  <Button variant="ghost" onClick={() => void startListening()}>
-                    Try again
+                  <Button variant="ghost" size="sm" onClick={stats.refresh}>
+                    Check again
                   </Button>
                 }
               />
-            </div>
-          ) : (
-            <div className="flex flex-col items-center gap-3 py-2">
-              <ListenOrb state={orbState} onToggle={toggleListening} />
-              <p className="text-[13px] text-brand-600" aria-live="polite">
-                {statusLine}
-              </p>
-            </div>
-          )}
+            ) : topMatch ? (
+              <>
+                <MatchCard
+                  match={topMatch}
+                  confidence={confidence}
+                  provisional={provisional}
+                  onDownload={() => void onDownload(topMatch)}
+                />
+                {matches.length > 1 && (
+                  <ul className="px-1">
+                    {matches.slice(1, 5).map((m) => (
+                      <MatchRow key={`${m.songId}-${m.timestamp}`} match={m} />
+                    ))}
+                  </ul>
+                )}
+              </>
+            ) : recognition.phase === 'no-match' ? (
+              <EmptyState
+                compact
+                icon="alert"
+                title="No match"
+                body="This recording isn't in the index yet, or the audio was too noisy to fingerprint."
+                action={
+                  <Button size="sm" onClick={() => void startListening()}>
+                    Listen again
+                  </Button>
+                }
+              />
+            ) : previewing ? (
+              <EmptyState
+                compact
+                icon="wave"
+                title="Microphone is working"
+                body="Watch the spectrum — fuchsia bars are the peaks being detected. Matching needs the engine's streaming endpoint, which lands with Phase 6."
+              />
+            ) : listening || buffering ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-1 py-6 text-center">
+                <p className="text-[14px] font-medium text-brand-900">Listening…</p>
+                <p className="max-w-[34ch] text-[12px] text-brand-600">
+                  {buffering
+                    ? `The engine needs ${MIN_RECOGNITION_SECONDS} seconds of audio before it can match.`
+                    : 'Watching for peaks.'}
+                </p>
+              </div>
+            ) : (
+              <EmptyState
+                compact
+                icon="wave"
+                title="Ready when you are"
+                body="Play something and tap the button. You'll see peaks light up as it listens."
+              />
+            )}
 
-          <Spectrogram
-            analyser={mic.analyser}
-            active={listening}
-            className="h-24"
-            theme={theme}
-          />
+            {download.job && topMatch && (
+              <div className="mt-1 border-t border-brand-600/12 pt-2">
+                <p className="mb-1.5 text-[10px] font-semibold tracking-[0.08em] text-brand-600 uppercase">
+                  Download
+                </p>
+                <DownloadRow
+                  job={download.job}
+                  title={topMatch.songTitle}
+                  onRetry={() => void download.restart()}
+                />
+              </div>
+            )}
+          </div>
+        </Tile>
 
-          <div className="grid grid-cols-2 gap-3">
+        {/* ---- Telemetry pair. One line each, so two fit where one used to. ---- */}
+        <Tile label="Signal" className="col-span-2 lg:col-span-5">
+          <div className="flex flex-col gap-1.5">
             <MetricCard
               label="Peak density"
               value={peakDensity !== undefined ? integer(peakDensity) : '—'}
               unit={peakDensity !== undefined ? '/s' : undefined}
             />
+            <div className="h-px bg-brand-600/10" />
             <MetricCard
               label="Separation"
               value={separation !== undefined ? round(separation) : '—'}
               unit={separation !== undefined ? '×' : undefined}
             />
           </div>
+        </Tile>
 
-          <div className="glass-sm rounded-lg p-3">
-            <p className="mb-2 text-[11px] font-medium tracking-[0.02em] text-brand-600">
-              Offset histogram
-            </p>
-            <OffsetHistogram
-              buckets={
-                confidence?.histogram ?? Array.from({ length: 16 }, () => 0)
-              }
-              {...(confidence?.winningBucket !== undefined
-                ? { winner: confidence.winningBucket }
-                : {})}
-              {...(confidence ? { aligned: confidence.aligned } : {})}
-              {...(confidence ? { total: confidence.totalHashes } : {})}
-              {...(topMatch ? { offsetMs: topMatch.timestamp } : {})}
-              animate={Boolean(confidence)}
-            />
-          </div>
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.opus,.webm"
-            className="sr-only"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) void onPickFile(file);
-              e.target.value = '';
-            }}
+        {/* ---- Spectrogram. Flush, because it paints its own surface. ---- */}
+        <Tile label="Spectrum" className="col-span-2 lg:col-span-5">
+          <Spectrogram
+            analyser={mic.analyser}
+            active={listening}
+            className="h-16 sm:h-20"
+            theme={theme}
           />
-          {!micBlocked && (
-            <Button
-              variant="ghost"
-              className="w-full"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <Icon name="upload" size={16} />
-              {fileBusy ? 'Identifying…' : 'Identify a file'}
-            </Button>
-          )}
-        </section>
+        </Tile>
 
-        {/* ---------------- Results ---------------- */}
-        <section aria-label="Results" aria-live="polite" className="space-y-4">
-          <h2 className="text-[11px] font-medium tracking-[0.02em] text-brand-600">
-            Top matches
-          </h2>
+        {/* ---- The signature element. Last on mobile, but never cut off. ---- */}
+        <Tile label="Offset histogram" className="col-span-2 lg:col-span-5">
+          <OffsetHistogram
+            buckets={confidence?.histogram ?? Array.from({ length: 20 }, () => 0)}
+            {...(confidence?.winningBucket !== undefined
+              ? { winner: confidence.winningBucket }
+              : {})}
+            {...(confidence ? { aligned: confidence.aligned } : {})}
+            {...(confidence ? { total: confidence.totalHashes } : {})}
+            {...(topMatch ? { offsetMs: topMatch.timestamp } : {})}
+            animate={Boolean(confidence)}
+          />
+        </Tile>
 
-          {indexEmpty ? (
-            <div className="glass-md rounded-lg">
-              <EmptyState
-                icon="music"
-                title="Nothing indexed yet"
-                body="Run ./start.sh --index /testdata/audio to fingerprint a folder, then come back."
-                action={
-                  <Button variant="ghost" onClick={stats.refresh}>
-                    Check again
-                  </Button>
-                }
-              />
-            </div>
-          ) : topMatch ? (
-            <>
-              <MatchCard
-                match={topMatch}
-                confidence={confidence}
-                provisional={provisional}
-                onDownload={() => void onDownload(topMatch)}
-              />
-              {matches.length > 1 && (
-                <ul className="glass-sm rounded-lg px-3 py-1">
-                  {matches.slice(1, 5).map((m) => (
-                    <MatchRow key={`${m.songId}-${m.timestamp}`} match={m} />
-                  ))}
-                </ul>
-              )}
-            </>
-          ) : recognition.phase === 'no-match' ? (
-            <div className="glass-md rounded-lg">
-              <EmptyState
-                icon="alert"
-                title="No match"
-                body="This recording isn't in the index yet, or the audio was too noisy to fingerprint."
-                action={<Button onClick={() => void startListening()}>Listen again</Button>}
-              />
-            </div>
-          ) : listening || buffering ? (
-            <p className="px-1 text-[13px] text-brand-600">
-              {buffering
-                ? `Listening… the engine needs ${MIN_RECOGNITION_SECONDS} seconds before it can match.`
-                : 'Listening…'}
-            </p>
-          ) : (
-            <div className="glass-sm rounded-lg">
-              <EmptyState
-                icon="wave"
-                title="Ready when you are"
-                body="Play something and tap the button. You'll see the peaks being detected as it listens."
-              />
-            </div>
-          )}
-
-          {download.job && topMatch && (
-            <>
-              <h2 className="pt-1 text-[11px] font-medium tracking-[0.02em] text-brand-600">
-                Downloads
-              </h2>
-              <DownloadRow
-                job={download.job}
-                title={topMatch.songTitle}
-                onRetry={() => void download.restart()}
-              />
-            </>
-          )}
-        </section>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.opus,.webm"
+          className="sr-only"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void onPickFile(file);
+            e.target.value = '';
+          }}
+        />
       </main>
 
       <HistorySheet

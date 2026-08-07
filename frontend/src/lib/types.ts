@@ -100,6 +100,16 @@ export type RecognitionPhase =
   | 'partial'
   | 'resolved'
   | 'no-match'
+  /**
+   * The microphone is capturing but the engine cannot match.
+   *
+   * Distinct from 'error' on purpose. Until the Phase 6 matcher and the Phase 8
+   * streaming endpoint exist, the socket refuses every connection — but capture,
+   * the spectrogram and peak detection all work, and they are the interesting
+   * part of the pipeline to look at. Reporting that as a failure told users the
+   * microphone was broken when it was not.
+   */
+  | 'preview'
   | 'error';
 
 /** Reasons the microphone is unavailable, mapped from DOMException at the edge. */

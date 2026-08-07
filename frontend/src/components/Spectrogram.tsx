@@ -82,7 +82,13 @@ export function Spectrogram({
           return sum / perBar / 255;
         });
       } else {
-        magnitudes = Array.from({ length: bars }, () => 0);
+        // Idle bars sit at a low resting profile rather than flat. A row of
+        // 3px stubs under 90px of empty panel reads as broken; a shallow curve
+        // reads as ready, and it shows the user where the signal will appear.
+        magnitudes = Array.from({ length: bars }, (_, i) => {
+          const t = i / Math.max(1, bars - 1);
+          return 0.1 + 0.07 * Math.sin(t * Math.PI * 2.2);
+        });
       }
 
       // Adaptive threshold: peaks are relative to the current frame, exactly as

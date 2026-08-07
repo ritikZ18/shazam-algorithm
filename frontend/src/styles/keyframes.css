@@ -18,8 +18,21 @@
     opacity: 0.9;
   }
   100% {
-    transform: scale(1.22);
+    transform: scale(1.32);
     opacity: 0;
+  }
+}
+
+/* Idle breathing. Slow and shallow enough to read as "ready" rather than as
+   something loading — a 2% swing over four seconds is barely perceptible until
+   you notice the orb is alive. */
+@keyframes breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.02);
   }
 }
 
@@ -110,6 +123,16 @@
 
 @utility animate-ring {
   animation: ring 2400ms var(--ease-standard) infinite;
+}
+
+/* Half a period behind, so one ring is always mid-flight and the orb never
+   looks stalled between pulses. */
+@utility animate-ring-delayed {
+  animation: ring 2400ms var(--ease-standard) 1200ms infinite;
+}
+
+@utility animate-breathe {
+  animation: breathe 4200ms ease-in-out infinite;
 }
 
 @utility animate-bar-grow {

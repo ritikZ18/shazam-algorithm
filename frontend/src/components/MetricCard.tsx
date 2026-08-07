@@ -1,14 +1,17 @@
 /**
- * A telemetry readout.
+ * A telemetry readout, laid out on one line.
  *
- * `value` must arrive already formatted — see lib/format. The monospaced face
+ * The stacked version — label above value — cost about 90px of tile to show a
+ * single em-dash. Side by side it is 34px and reads the same, which is most of
+ * what makes the bento fit in a viewport.
+ *
+ * `value` must arrive already formatted; see lib/format. The monospaced face
  * stops digits jittering as a value updates, but that only helps if the digit
  * count is stable too, and rounding in JSX is how `4.800000000000001` reaches
  * the screen.
  *
  * An unmeasured value is an em-dash, never zero. Zero is a measurement, and
- * showing it before anything has been measured is a small lie that makes the
- * idle screen look broken.
+ * showing it before one exists is a small lie that makes idle look broken.
  */
 export function MetricCard({
   label,
@@ -20,12 +23,12 @@ export function MetricCard({
   unit?: string;
 }) {
   return (
-    <div className="glass-sm rounded-lg px-3 py-2.5">
-      <p className="text-[11px] font-medium tracking-[0.02em] text-brand-600">{label}</p>
-      <p className="mt-0.5 font-mono text-[21px] leading-none font-medium text-brand-900">
+    <div className="flex items-baseline justify-between gap-2">
+      <span className="truncate text-[11px] font-medium text-brand-600">{label}</span>
+      <span className="shrink-0 font-mono text-[17px] leading-none font-medium text-brand-900">
         {value}
-        {unit && <span className="ml-0.5 text-[12px] text-brand-400">{unit}</span>}
-      </p>
+        {unit && <span className="ml-0.5 text-[11px] text-brand-400">{unit}</span>}
+      </span>
     </div>
   );
 }

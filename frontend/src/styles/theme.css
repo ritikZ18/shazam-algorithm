@@ -2,10 +2,26 @@
 
 /* ---------------------------------------------------------------------------
    Fonts
-   Self-hosted so there is no third-party request on the critical path. The
-   woff2 files are not in the repo — see public/fonts/README.md.
+
+   Commented out until the woff2 files are actually present.
+
+   With the @font-face live and the files absent, the dev server answers
+   /fonts/*.woff2 with its SPA fallback — index.html — and the browser tries to
+   parse HTML as a font:
+
+     Failed to decode downloaded font: .../GeneralSans-Variable.woff2
+     OTS parsing error: invalid sfntVersion: 1008821359
+
+   1008821359 is 0x3C21444F, which is the ASCII "<!DO" of "<!DOCTYPE". Two failed
+   requests and four console errors on every single page load, for fonts that
+   were never going to load.
+
+   To enable: drop the two files into public/fonts/ (see the README there for
+   where to get them) and uncomment. The fallback stack in --font-sans and
+   --font-mono renders correctly meanwhile.
    --------------------------------------------------------------------------- */
 
+/*
 @font-face {
   font-family: 'General Sans';
   src: url('/fonts/GeneralSans-Variable.woff2') format('woff2-variations');
@@ -21,6 +37,7 @@
   font-style: normal;
   font-display: swap;
 }
+*/
 
 /* ---------------------------------------------------------------------------
    Tokens
