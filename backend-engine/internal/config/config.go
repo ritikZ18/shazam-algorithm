@@ -10,11 +10,83 @@ import (
 	"time"
 )
 
+// Version is the engine's build version, injected at link time:
+//
+//	-ldflags "-X github.com/.../internal/config.Version=v0.4.0"
+//
+// Reported by /api/v1/stats so a deployed frontend can say which engine it is
+// talking to, which matters when the engine is on someone's laptop.
+var Version = "dev"
+
 // Config is the complete runtime configuration, assembled once at startup and
 // threaded through the packages that need it.
 type Config struct {
-	DSP   DSP
-	Audio Audio
+	DSP    DSP
+	Audio  Audio
+	Server Server
+}
+
+// Server configures the HTTP listener.
+type Server struct {
+	Host string
+	Port int
+
+	// AllowedOrigins are the exact browser origins permitted to call the API.
+	//
+	// Exact, never "*". The engine can be published to the internet through a
+	// tunnel while running on a personal machine, and a wildcard would let any
+	// page anyone visits drive it — including the download endpoint, which spawns
+	// a process and writes to local disk.
+	AllowedOrigins []string
+
+	ReadTimeout     time.Duration
+	WriteTimeout    time.Duration
+	IdleTimeout     time.Duration
+	ShutdownTimeout time.Duration
+
+	// MaxUploadBytes caps a single identify request.
+	MaxUploadBytes int64
+}
+
+// Addr is the listen address.
+func (s Server) Addr() string { return fmt.Sprintf("%s:%d", s.Host, s.Port) }
+
+// AllowsOrigin reports whether a browser origin may call the API.
+func (s Server) AllowsOrigin(origin string) bool {
+	for _, allowed := range s.AllowedOrigins {
+		if allowed == origin {
+			return true
+		}
+	}
+	return false
+}
+
+// Validate reports the first unusable server setting.
+func (s Server) Validate() error {
+	switch {
+	case s.Port <= 0 || s.Port > 65535:
+		return fmt.Errorf("server: port must be in 1-65535, got %d", s.Port)
+	case s.ReadTimeout <= 0:
+		return fmt.Errorf("server: read timeout must be positive, got %v", s.ReadTimeout)
+	case s.WriteTimeout <= 0:
+		return fmt.Errorf("server: write timeout must be positive, got %v", s.WriteTimeout)
+	case s.ShutdownTimeout <= 0:
+		return fmt.Errorf("server: shutdown timeout must be positive, got %v", s.ShutdownTimeout)
+	case s.MaxUploadBytes <= 0:
+		return fmt.Errorf("server: max upload bytes must be positive, got %d", s.MaxUploadBytes)
+	}
+	for _, o := range s.AllowedOrigins {
+		if o == "*" {
+			// Refused rather than warned about: a wildcard here is the difference
+			// between "my frontend can call this" and "every page on the internet
+			// can call this", and the engine runs on someone's own machine.
+			return fmt.Errorf("server: allowed origin cannot be \"*\" — list exact origins")
+		}
+		if o == "" {
+			return fmt.Errorf("server: allowed origins contains an empty entry")
+		}
+	}
+	return nil
 }
 
 // Audio bounds the decoding stage: what it will accept, how long it may take, and
@@ -62,6 +134,28 @@ func Default() Config {
 			MinSampleRate:    8000,
 			MaxInputBytes:    512 << 20, // 512 MiB
 		},
+		Server: Server{
+			Host: "0.0.0.0",
+			Port: 5000,
+			// The Vite dev server plus the deployed frontend, so both work with no
+			// configuration. Anything else goes in SHAZAM_ALLOWED_ORIGINS, which
+			// replaces this list rather than adding to it.
+			//
+			// No trailing slashes: a browser's Origin header never has one, so an
+			// entry with one silently matches nothing.
+			AllowedOrigins: []string{
+				"http://localhost:5173",
+				"http://127.0.0.1:5173",
+				"https://shazam-algorithm.onrender.com",
+			},
+			ReadTimeout: 30 * time.Second,
+			// Generous: an identify request runs a decode and an FFT pass before it
+			// can write anything back.
+			WriteTimeout:    2 * time.Minute,
+			IdleTimeout:     2 * time.Minute,
+			ShutdownTimeout: 15 * time.Second,
+			MaxUploadBytes:  32 << 20, // 32 MiB
+		},
 	}
 }
 
@@ -93,6 +187,17 @@ func Load() (Config, error) {
 		MaxInputBytes:    e.bytes("AUDIO_MAX_INPUT_BYTES", c.Audio.MaxInputBytes),
 	}
 
+	c.Server = Server{
+		Host:            e.str("HOST", c.Server.Host),
+		Port:            e.int("PORT", c.Server.Port),
+		AllowedOrigins:  e.origins("ALLOWED_ORIGINS", c.Server.AllowedOrigins),
+		ReadTimeout:     e.duration("SERVER_READ_TIMEOUT", c.Server.ReadTimeout),
+		WriteTimeout:    e.duration("SERVER_WRITE_TIMEOUT", c.Server.WriteTimeout),
+		IdleTimeout:     e.duration("SERVER_IDLE_TIMEOUT", c.Server.IdleTimeout),
+		ShutdownTimeout: e.duration("SERVER_SHUTDOWN_TIMEOUT", c.Server.ShutdownTimeout),
+		MaxUploadBytes:  e.bytes("SERVER_MAX_UPLOAD_BYTES", c.Server.MaxUploadBytes),
+	}
+
 	if err := e.err(); err != nil {
 		return Config{}, err
 	}
@@ -107,7 +212,10 @@ func (c Config) Validate() error {
 	if err := c.DSP.Validate(); err != nil {
 		return err
 	}
-	return c.Audio.Validate()
+	if err := c.Audio.Validate(); err != nil {
+		return err
+	}
+	return c.Server.Validate()
 }
 
 // Validate reports the first unusable audio setting.

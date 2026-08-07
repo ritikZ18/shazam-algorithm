@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -75,6 +76,30 @@ func (e *env) duration(key string, def time.Duration) time.Duration {
 		return def
 	}
 	return d
+}
+
+// origins reads a comma-separated list, dropping blanks and trailing slashes.
+//
+// A browser sends Origin with no trailing slash, so "https://example.com/" in
+// configuration would never match anything — silently, as a CORS rejection that
+// looks like the engine being unreachable. Normalising here is cheaper than
+// debugging that.
+func (e *env) origins(key string, def []string) []string {
+	v, ok := os.LookupEnv(envPrefix + key)
+	if !ok || strings.TrimSpace(v) == "" {
+		return def
+	}
+	var out []string
+	for _, part := range strings.Split(v, ",") {
+		part = strings.TrimRight(strings.TrimSpace(part), "/")
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	if len(out) == 0 {
+		return def
+	}
+	return out
 }
 
 func (e *env) fail(key, value, want string) {

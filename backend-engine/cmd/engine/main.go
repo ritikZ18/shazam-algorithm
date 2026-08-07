@@ -17,12 +17,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
 
+	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/api"
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/audio"
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/config"
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/dsp"
@@ -121,15 +123,56 @@ func runFetch(ctx context.Context, args []string) error {
 	return errNotImplemented
 }
 
-// runServe starts the API server. Phase 8.
+// runServe starts the API server.
+//
+// Partial Phase 8: health, readiness and stats. Identify, download and the
+// recognition socket need Phase 5 storage and Phase 6 matching. This exists
+// early because the engine is deployed behind a tunnel, where a container that
+// exits on startup is indistinguishable from a misconfigured tunnel.
 func runServe(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	fs.Int("port", 5000, "port to listen on")
-	fs.String("host", "0.0.0.0", "address to bind")
+	port := fs.Int("port", 0, "port to listen on (overrides SHAZAM_PORT)")
+	host := fs.String("host", "", "address to bind (overrides SHAZAM_HOST)")
+	origin := fs.String("origin", "", "extra browser origin to allow, comma-separated")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	return errNotImplemented
+
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	// Flags win over the environment, which wins over the defaults.
+	if *port != 0 {
+		cfg.Server.Port = *port
+	}
+	if *host != "" {
+		cfg.Server.Host = *host
+	}
+	for _, o := range strings.Split(*origin, ",") {
+		if o = strings.TrimRight(strings.TrimSpace(o), "/"); o != "" {
+			cfg.Server.AllowedOrigins = append(cfg.Server.AllowedOrigins, o)
+		}
+	}
+	if err := cfg.Server.Validate(); err != nil {
+		return err
+	}
+
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	}))
+	slog.SetDefault(logger)
+
+	// Say so at startup rather than letting every decode fail one at a time.
+	if err := audio.CheckFFmpeg(cfg.Audio); err != nil {
+		logger.Warn("ffmpeg unavailable — only WAV input will decode", "error", err)
+	}
+
+	srv, err := api.New(cfg, api.WithLogger(logger))
+	if err != nil {
+		return err
+	}
+	return srv.Run(ctx)
 }
 
 // runStats reports index size, song count and hash distribution. Phase 5.

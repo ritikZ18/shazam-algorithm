@@ -54,8 +54,11 @@ WORKDIR /data
 VOLUME ["/data"]
 EXPOSE 5000
 
-ENV ENGINE_DB_PATH=/data/index.db \
-    ENGINE_DOWNLOAD_DIR=/data/downloads
+# SHAZAM_ prefix throughout — internal/config reads no other namespace.
+ENV SHAZAM_DB_PATH=/data/index.db \
+    SHAZAM_DOWNLOAD_DIR=/data/downloads \
+    SHAZAM_HOST=0.0.0.0 \
+    SHAZAM_PORT=5000
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
     CMD curl -fsS http://localhost:5000/healthz || exit 1
