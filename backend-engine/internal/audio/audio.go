@@ -60,7 +60,9 @@ func newAudioData(samples []float64, sampleRate, channels int) *AudioData {
 func DecodeFile(ctx context.Context, path string, cfg config.Audio) (*AudioData, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("audio: open %s: %w", path, err)
+		// os.Open returns a *PathError, which already reads "open <path>: ...".
+		// Prefixing with the path again prints it twice.
+		return nil, fmt.Errorf("audio: %w", err)
 	}
 	defer f.Close()
 

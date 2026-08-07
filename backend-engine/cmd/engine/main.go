@@ -3,12 +3,13 @@
 // It bundles every operator-facing action behind subcommands so there is a single
 // binary to build, ship and run:
 //
-//	engine index   <dir>     build the fingerprint index from local audio
-//	engine find    <file>    identify a recording
-//	engine fetch   <song-id> download the original recording for a matched song
-//	engine serve             run the HTTP + WebSocket API
-//	engine stats             report index statistics
-//	engine erase   <what>    clear fingerprints and/or songs
+//	engine index       <dir>     build the fingerprint index from local audio
+//	engine find        <file>    identify a recording
+//	engine fetch       <song-id> download the original recording for a matched song
+//	engine serve                 run the HTTP + WebSocket API
+//	engine stats                 report index statistics
+//	engine erase       <what>    clear fingerprints and/or songs
+//	engine spectrogram <file>    render a spectrogram PNG
 package main
 
 import (
@@ -18,7 +19,13 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
+
+	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/audio"
+	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/config"
+	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/dsp"
 )
 
 var errNotImplemented = errors.New("not implemented yet")
@@ -37,6 +44,7 @@ func main() {
 		{"serve", "Run the HTTP and WebSocket API server", runServe},
 		{"stats", "Report index statistics", runStats},
 		{"erase", "Clear fingerprints, songs, or everything", runErase},
+		{"spectrogram", "Render a spectrogram PNG from an audio file", runSpectrogram},
 	}
 
 	flag.Usage = func() { usage(commands) }
@@ -71,7 +79,7 @@ func main() {
 func usage(commands []command) {
 	fmt.Fprint(os.Stderr, "shazam-algorithm recognition engine\n\nUsage:\n  engine <command> [flags]\n\nCommands:\n")
 	for _, c := range commands {
-		fmt.Fprintf(os.Stderr, "  %-8s %s\n", c.name, c.summary)
+		fmt.Fprintf(os.Stderr, "  %-12s %s\n", c.name, c.summary)
 	}
 	fmt.Fprint(os.Stderr, "\nRun 'engine <command> -h' for command flags.\n")
 }
@@ -141,4 +149,65 @@ func runErase(ctx context.Context, args []string) error {
 		return err
 	}
 	return errNotImplemented
+}
+
+// runSpectrogram decodes a file and renders its spectrogram.
+//
+// This exists because a spectrogram is the first point in the pipeline where a
+// mistake becomes *visible* rather than merely producing worse numbers. Aliasing,
+// an off-by-one in framing and a wrong window all look obviously wrong in an
+// image and are nearly undetectable in a unit test written against the same
+// misunderstanding that caused them. Run it on a real song: you should see beats
+// as vertical stripes and sustained notes as horizontal lines.
+func runSpectrogram(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("spectrogram", flag.ExitOnError)
+	out := fs.String("out", "", "output PNG path (default: debug/<name>.png)")
+	from := fs.Float64("from", 0, "start offset in seconds")
+	duration := fs.Float64("duration", 0, "seconds to render (0 = to the end)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: engine spectrogram [flags] <audio-file>")
+	}
+	path := fs.Arg(0)
+
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+
+	decoded, err := audio.DecodeFile(ctx, path, cfg.Audio)
+	if err != nil {
+		return err
+	}
+
+	if *from > 0 || *duration > 0 {
+		end := decoded.Duration
+		if *duration > 0 {
+			end = *from + *duration
+		}
+		if decoded, err = decoded.Slice(*from, end); err != nil {
+			return err
+		}
+	}
+
+	spec, err := dsp.Spectrogram(decoded, cfg.DSP)
+	if err != nil {
+		return err
+	}
+
+	target := *out
+	if target == "" {
+		base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+		target = dsp.DebugPath(base + ".png")
+	}
+	if err := dsp.SaveSpectrogramPNG(target, spec); err != nil {
+		return err
+	}
+
+	fmt.Printf("%s\n  %s\n  source: %.1fs, %d Hz, %d channel(s), peak %.3f\n",
+		target, dsp.SpectrogramSummary(spec, cfg.DSP),
+		decoded.Duration, decoded.SampleRate, decoded.Channels, decoded.Peak())
+	return nil
 }
