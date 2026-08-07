@@ -1,0 +1,180 @@
+@import 'tailwindcss';
+
+/* ---------------------------------------------------------------------------
+   Fonts
+   Self-hosted so there is no third-party request on the critical path. The
+   woff2 files are not in the repo — see public/fonts/README.md. Until they are
+   dropped in, the fallback stack renders and nothing breaks; the layout shifts
+   slightly once the real faces land, which is what font-display:swap describes.
+   --------------------------------------------------------------------------- */
+
+@font-face {
+  font-family: 'General Sans';
+  src: url('/fonts/GeneralSans-Variable.woff2') format('woff2-variations');
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('/fonts/JetBrainsMono-Variable.woff2') format('woff2-variations');
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme {
+  --color-violet-50: #f5f3ff;
+  --color-violet-100: #ede9fe;
+  --color-violet-200: #ddd6fe;
+  --color-violet-300: #c4b5fd;
+  --color-violet-400: #a78bfa;
+  --color-violet-500: #8b5cf6;
+  --color-violet-600: #7c3aed;
+  --color-violet-700: #6d28d9;
+  --color-violet-900: #3b0764;
+
+  --color-fuchsia-500: #d946ef;
+  --color-fuchsia-600: #c026d3;
+
+  --color-ok: #10b981;
+  --color-warn: #f59e0b;
+  --color-bad: #ef4444;
+
+  --font-sans: 'General Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+  --radius-xl: 22px;
+
+  --ease-standard: cubic-bezier(0.2, 0, 0.1, 1);
+  --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@layer base {
+  html {
+    /* iOS Safari inflates font sizes in landscape without this. */
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.55;
+    color: var(--color-violet-900);
+    /* Rubber-band scrolling past a fixed orb looks broken on iOS. */
+    overscroll-behavior-y: none;
+  }
+
+  /* Keyboard operability is a hard requirement, and the ring has to survive
+     being drawn over glass — hence an outline rather than a box-shadow. */
+  :focus-visible {
+    outline: 2px solid var(--color-violet-600);
+    outline-offset: 2px;
+    border-radius: inherit;
+  }
+
+  /* Touch targets are 44px minimum, which means the tap highlight would be a
+     large grey rectangle on Android. The focus ring covers this role instead. */
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@layer components {
+  .glass-sm {
+    background: rgba(255, 255, 255, 0.6);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    box-shadow: 0 6px 18px -10px rgba(76, 29, 149, 0.5);
+  }
+
+  .glass-md {
+    background: rgba(255, 255, 255, 0.55);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    box-shadow: 0 10px 26px -12px rgba(76, 29, 149, 0.5);
+  }
+
+  .glass-lg {
+    background: rgba(255, 255, 255, 0.55);
+    backdrop-filter: blur(46px);
+    -webkit-backdrop-filter: blur(46px);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    box-shadow: 0 18px 40px -18px rgba(76, 29, 149, 0.35);
+  }
+
+  .grad-violet {
+    background: linear-gradient(135deg, #8b5cf6, #6d28d9);
+  }
+
+  .grad-orb {
+    background: linear-gradient(145deg, #a78bfa 0%, #7c3aed 55%, #6d28d9 100%);
+  }
+
+  .grad-signal {
+    background: linear-gradient(180deg, #d946ef, #6d28d9);
+  }
+
+  /* The saturated layer that makes the glass read as glass rather than as flat
+     lavender. Without something coloured behind a panel, backdrop-filter has
+     nothing to blur. */
+  .page-wash {
+    background:
+      radial-gradient(110% 80% at 80% 0%, #ede9fe 0%, rgba(237, 233, 254, 0) 55%),
+      radial-gradient(90% 70% at 5% 15%, #f3e8ff 0%, rgba(243, 232, 255, 0) 60%),
+      #fdfcff;
+  }
+
+  /* Safe-area helpers. The orb sits near the bottom of the mobile layout, which
+     is exactly where the iOS home indicator lives. */
+  .pt-safe {
+    padding-top: max(env(safe-area-inset-top), 0px);
+  }
+
+  .pb-safe {
+    padding-bottom: max(env(safe-area-inset-bottom), 0px);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Capability and preference fallbacks
+   Each of these degrades one ingredient of the glass recipe. Losing the blur is
+   survivable; losing legibility is not, so opacity rises to compensate.
+   --------------------------------------------------------------------------- */
+
+@supports not (backdrop-filter: blur(1px)) {
+  .glass-sm,
+  .glass-md,
+  .glass-lg {
+    background: rgba(255, 255, 255, 0.92);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-sm,
+  .glass-md,
+  .glass-lg {
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

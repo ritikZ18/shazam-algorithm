@@ -39,6 +39,12 @@ dist/
 .next/
 *.tsbuildinfo
 
+# Licensed font binaries — downloaded per frontend/public/fonts/README.md,
+# not ours to redistribute.
+frontend/public/fonts/*.woff2
+frontend/public/fonts/*.woff
+frontend/public/fonts/*.ttf
+
 # ---------- wasm ----------
 wasm/*.wasm
 frontend/public/*.wasm

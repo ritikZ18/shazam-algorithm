@@ -1,0 +1,69 @@
+import { Icon } from './Icon';
+import { integer } from '../lib/format';
+import type { EngineStats } from '../lib/types';
+
+/**
+ * On mobile the version string and the word "ready" are dropped — the status dot
+ * carries the same information in the space available, and the song count is the
+ * only number worth the width.
+ */
+export function TopBar({
+  stats,
+  online,
+  onOpenHistory,
+  historyCount,
+}: {
+  stats: EngineStats | null;
+  online: boolean;
+  onOpenHistory: () => void;
+  historyCount: number;
+}) {
+  return (
+    <header className="glass-sm pt-safe sticky top-0 z-30">
+      <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4">
+        <span className="grad-violet grid size-7 shrink-0 place-items-center rounded-lg text-white">
+          <Icon name="wave" size={16} />
+        </span>
+        <h1 className="text-[15px] font-medium text-violet-900">Engine</h1>
+
+        <div className="ml-auto flex items-center gap-3 text-[12px] text-violet-600">
+          {stats && (
+            <span className="font-mono">
+              {integer(stats.songs)}
+              <span className="ml-1 hidden text-violet-400 sm:inline">songs</span>
+            </span>
+          )}
+          {stats && (
+            <span className="hidden font-mono text-violet-400 md:inline">
+              {stats.engineVersion}
+            </span>
+          )}
+
+          <span className="flex items-center gap-1.5">
+            <span
+              className={`size-2 rounded-full ${
+                online ? 'bg-[var(--color-ok)]' : 'bg-[var(--color-bad)]'
+              }`}
+            />
+            <span className="hidden sm:inline">{online ? 'ready' : 'offline'}</span>
+            <span className="sr-only">
+              {online ? 'Engine is ready' : 'Engine is unreachable'}
+            </span>
+          </span>
+
+          <button
+            type="button"
+            onClick={onOpenHistory}
+            aria-label={`History, ${historyCount} ${historyCount === 1 ? 'entry' : 'entries'}`}
+            className="relative grid size-11 place-items-center rounded-md text-violet-600 sm:size-9"
+          >
+            <Icon name="history" size={18} />
+            {historyCount > 0 && (
+              <span className="absolute top-1 right-1 size-1.5 rounded-full bg-fuchsia-500" />
+            )}
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}

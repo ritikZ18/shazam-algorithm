@@ -83,6 +83,68 @@ go_capture() {
 
 ensure_data_dirs() { mkdir -p "$REPO_ROOT/data/downloads"; }
 
+ENGINE_PORT="${ENGINE_PORT:-5000}"
+FRONTEND_PORT="${FRONTEND_PORT:-5173}"
+
+# The address a phone on the same network can reach. This matters more than it
+# looks: the interface is mobile-first, and getUserMedia is unavailable over
+# plain http on anything except localhost — so the LAN URL is where you find out
+# that you need a tunnel, rather than after ten minutes of debugging a mic
+# permission prompt that never appears.
+lan_address() {
+  local ip
+  ip="$(ip -4 route get 1.1.1.1 2>/dev/null | grep -oP 'src \K\S+' || true)"
+  [[ -n "$ip" ]] && printf '%s' "$ip"
+}
+
+# ---------------------------------------------------------------------------
+# service links
+# ---------------------------------------------------------------------------
+
+link() { printf '   %s%-11s%s %s\n' "$C_DIM" "$1" "$C_OFF" "$2"; }
+
+print_links() {
+  local lan
+  lan="$(lan_address)"
+
+  echo
+  printf '%s┌─ running ────────────────────────────────────────────%s\n' "$C_BLU" "$C_OFF"
+  echo
+
+  if [[ -f "$FRONTEND_DIR/package.json" ]]; then
+    printf '  %sFrontend%s\n' "$C_BLD" "$C_OFF"
+    link "local"   "http://localhost:${FRONTEND_PORT}"
+    [[ -n "$lan" ]] && link "network" "http://${lan}:${FRONTEND_PORT}   ${C_DIM}(phone — see note)${C_OFF}"
+    echo
+  fi
+
+  printf '  %sEngine%s\n' "$C_BLD" "$C_OFF"
+  link "api"     "http://localhost:${ENGINE_PORT}"
+  link "identify" "POST http://localhost:${ENGINE_PORT}/api/v1/identify"
+  link "stream"  "ws://localhost:${ENGINE_PORT}/api/v1/stream"
+  echo
+
+  printf '  %sObservability%s\n' "$C_BLD" "$C_OFF"
+  link "health"  "http://localhost:${ENGINE_PORT}/healthz"
+  link "ready"   "http://localhost:${ENGINE_PORT}/readyz"
+  link "stats"   "http://localhost:${ENGINE_PORT}/api/v1/stats"
+  link "logs"    "./start.sh --logs -f"
+  # Stated rather than left to be discovered: there is no metrics stack wired up,
+  # and a heading called "observability" implies one.
+  printf '   %s%-11s no metrics exporter yet — Phase 10%s\n' "$C_DIM" "" "$C_OFF"
+  echo
+
+  if [[ -n "$lan" ]]; then
+    printf '  %sNote%s  the microphone needs a secure context. Over the network\n' "$C_DIM" "$C_OFF"
+    printf '        address it will ask for https; use the file-upload path or a\n'
+    printf '        tunnel for real device testing.\n'
+    echo
+  fi
+
+  printf '%s└──────────────────────────────────────────────────────%s\n' "$C_BLU" "$C_OFF"
+  echo
+}
+
 # ---------------------------------------------------------------------------
 # commands
 # ---------------------------------------------------------------------------
@@ -127,7 +189,28 @@ cmd_doctor() {
   probe ffmpeg  "ffmpeg -version"  "apt install ffmpeg"      0
   probe yt-dlp  "yt-dlp --version" "pipx install yt-dlp"     0
   probe sqlite3 "sqlite3 --version" "apt install sqlite3"    0
-  probe node    "node --version"   "needed from Phase 11"    0
+
+  # Reported separately because the version matters, not just the presence: the
+  # system node here is 18, which Tailwind v4 and Vite 7 both refuse.
+  if [[ -d "$HOME/.nvm/versions/node" ]] || command -v node >/dev/null 2>&1; then
+    local node_bin node_ver
+    node_bin="$(find "$HOME/.nvm/versions/node" -maxdepth 1 -name 'v*' -type d 2>/dev/null \
+      | sort -V | tail -1)"
+    if [[ -n "$node_bin" && -x "$node_bin/bin/node" ]]; then
+      node_ver="$("$node_bin/bin/node" --version)"
+    else
+      node_ver="$(node --version 2>/dev/null || echo none)"
+    fi
+    if [[ "${node_ver#v}" != none && ${node_ver#v} == 1[0-9].* ]]; then
+      printf '%s  --%s %-9s %-9s frontend needs 20+ — nvm install 22\n' \
+        "$C_DIM" "$C_OFF" node "$node_ver"
+    else
+      ok "$(printf '%-9s %s' node "$node_ver")"
+    fi
+  else
+    printf '%s  --%s %-9s absent    needed for the frontend — nvm install 22\n' \
+      "$C_DIM" "$C_OFF" node
+  fi
 
   echo
   [[ $fail -eq 0 ]] || die "missing required dependencies"
@@ -150,19 +233,49 @@ cmd_build() {
   ok "shazam-engine:dev"
 }
 
+# The default command: bring the whole local stack up.
+#
+# The engine goes to the background in Docker and the frontend dev server runs in
+# the foreground, so ctrl-c lands somewhere useful and HMR output is what you
+# actually watch. The engine is stopped on the way out — leaving a container
+# running after the terminal that started it has closed is how you end up
+# debugging against a build from an hour ago.
 cmd_dev() {
   require_docker
   ensure_data_dirs
-  info "starting engine — ctrl-c to stop"
-  compose up --build
+
+  info "starting engine"
+  compose up -d --build
+
+  if [[ ! -f "$FRONTEND_DIR/package.json" ]]; then
+    print_links
+    info "frontend not scaffolded — following engine logs, ctrl-c to stop"
+    compose logs -f engine
+    return
+  fi
+
+  if [[ ! -d "$FRONTEND_DIR/node_modules" ]]; then
+    info "installing frontend dependencies (first run)"
+    use_node
+    ( cd "$FRONTEND_DIR" && npm install --no-audit --no-fund )
+  else
+    use_node
+  fi
+
+  print_links
+  info "ctrl-c to stop both"
+
+  # shellcheck disable=SC2064
+  trap "echo; info 'stopping engine'; compose stop >/dev/null 2>&1 || true" EXIT INT TERM
+  ( cd "$FRONTEND_DIR" && npm run dev -- --port "$FRONTEND_PORT" )
 }
 
 cmd_up() {
   require_docker
   ensure_data_dirs
   compose up -d --build "$@"
-  ok "engine running at http://localhost:${ENGINE_PORT:-5000}"
-  info "logs: ./start.sh logs -f    stop: ./start.sh stop"
+  print_links
+  info "frontend: ./start.sh --frontend dev    stop: ./start.sh --stop"
 }
 
 cmd_restart() {
@@ -263,16 +376,52 @@ cmd_fmt() {
   ok "formatted"
 }
 
+# Put a Node new enough for the frontend toolchain on PATH.
+#
+# Tailwind v4 needs Node 20+ and Vite 7 needs 20.19+, but the system Node here is
+# 18, which is also past end-of-life. Rather than force a global upgrade, prefer
+# an nvm-managed version when one is installed and only fall back to whatever is
+# on PATH — with a clear error if that is too old.
+use_node() {
+  local required_major=20
+
+  if [[ -d "$HOME/.nvm/versions/node" ]]; then
+    local newest
+    newest="$(find "$HOME/.nvm/versions/node" -maxdepth 1 -name 'v*' -type d \
+      | sort -V | tail -1)"
+    if [[ -n "$newest" && -x "$newest/bin/node" ]]; then
+      local major="${newest##*/v}"
+      if (( ${major%%.*} >= required_major )); then
+        PATH="$newest/bin:$PATH"
+        export PATH
+      fi
+    fi
+  fi
+
+  command -v node >/dev/null 2>&1 || die "node is required for frontend commands"
+
+  local have
+  have="$(node --version)"
+  have="${have#v}"
+  if (( ${have%%.*} < required_major )); then
+    die "node ${have} is too old — the frontend needs ${required_major}+ (Tailwind v4, Vite 7).
+     Install one with:  nvm install 22"
+  fi
+  info "node $(node --version)"
+}
+
 cmd_frontend() {
   local sub="${1:-dev}"
   [[ -f "$FRONTEND_DIR/package.json" ]] \
     || die "frontend is not scaffolded yet — see docs/PLAN.md, Phase 11"
-  command -v npm >/dev/null 2>&1 || die "npm is required for frontend commands"
+  use_node
   case "$sub" in
-    install) ( cd "$FRONTEND_DIR" && run npm install ) ;;
-    dev)     ( cd "$FRONTEND_DIR" && run npm run dev ) ;;
-    build)   ( cd "$FRONTEND_DIR" && run npm run build ) ;;
-    *)       die "unknown frontend subcommand: $sub (install|dev|build)" ;;
+    install)   ( cd "$FRONTEND_DIR" && run npm install ) ;;
+    dev)       ( cd "$FRONTEND_DIR" && run npm run dev ) ;;
+    build)     ( cd "$FRONTEND_DIR" && run npm run build ) ;;
+    typecheck) ( cd "$FRONTEND_DIR" && run npm run typecheck ) ;;
+    preview)   ( cd "$FRONTEND_DIR" && run npm run preview ) ;;
+    *)         die "unknown frontend subcommand: $sub (install|dev|build|typecheck|preview)" ;;
   esac
 }
 
@@ -305,7 +454,7 @@ cmd_help() {
   cat <<EOF
 ${C_BLD}shazam-algorithm${C_OFF}
 
-  ${C_BLD}./start.sh${C_OFF}                Start the local stack ${C_DIM}(build + run + follow logs)${C_OFF}
+  ${C_BLD}./start.sh${C_OFF}                Start the local stack ${C_DIM}(engine + frontend, prints links)${C_OFF}
   ${C_DIM}./start.sh --<feature> [args]${C_OFF}
 
 ${C_BLD}Setup${C_OFF}
@@ -313,7 +462,8 @@ ${C_BLD}Setup${C_OFF}
   --build [--no-cache]      Build the engine image  ${C_DIM}(--local: native binaries to ./bin)${C_OFF}
 
 ${C_BLD}Lifecycle${C_OFF}
-  --up                      Start detached
+  --up                      Start the engine detached
+  --links                   Print the service links again
   --restart                 Rebuild and recreate the container
   --stop [-v]               Stop and remove containers
   --logs [-f]               Show engine logs
@@ -337,6 +487,10 @@ ${C_BLD}Development${C_OFF}
 
 ${C_BLD}Global options${C_OFF}
   --local                   Use host Go toolchain instead of containers
+
+${C_BLD}Environment${C_OFF}
+  ENGINE_PORT               engine port (default 5000)
+  FRONTEND_PORT             vite dev port (default 5173)
 
 ${C_BLD}Examples${C_OFF}
   ${C_DIM}./start.sh${C_OFF}                          ${C_DIM}# the usual one${C_OFF}
@@ -375,6 +529,7 @@ case "$cmd" in
   build)                 cmd_build "$@" ;;
   dev|start)             cmd_dev "$@" ;;
   up)                    cmd_up "$@" ;;
+  links|urls)            print_links ;;
   restart|reload)        cmd_restart "$@" ;;
   stop|down)             cmd_stop "$@" ;;
   logs)                  cmd_logs "$@" ;;

@@ -1,0 +1,79 @@
+/* The only animation in the product. Everything not listed here is instant.
+   Adding a fourth is a design decision, not an implementation one. */
+
+/* 1. The listen orb, while recording. The single ambient loop. */
+@keyframes pulse-orb {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.04);
+  }
+}
+
+@keyframes ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+/* 2. The histogram spike settling when a match resolves. This sells the
+      "it computed something" moment, so it is worth the 12ms stagger. */
+@keyframes bar-grow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+/* 3. The result entering. */
+@keyframes sheet-enter {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Indeterminate progress, for the resolving state where no percentage exists
+   yet. Not ambient — it is bound to a job that is actually running. */
+@keyframes shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+@utility animate-pulse-orb {
+  animation: pulse-orb 2400ms ease-in-out infinite;
+}
+
+@utility animate-ring {
+  animation: ring 2400ms var(--ease-standard) infinite;
+}
+
+@utility animate-bar-grow {
+  animation: bar-grow 320ms var(--ease-enter) both;
+  transform-origin: bottom;
+}
+
+@utility animate-sheet-enter {
+  animation: sheet-enter 320ms var(--ease-enter) both;
+}
+
+@utility animate-shimmer {
+  animation: shimmer 1400ms var(--ease-standard) infinite;
+}

@@ -16,15 +16,18 @@ services:
       # against the container without copying files in.
       - ./backend-engine/testdata:/testdata:ro
     environment:
-      ENGINE_DB_PATH: /data/index.db
-      ENGINE_DOWNLOAD_DIR: /data/downloads
-      ENGINE_LOG_LEVEL: ${ENGINE_LOG_LEVEL:-info}
+      # SHAZAM_ prefix throughout — internal/config reads no other namespace,
+      # and a second prefix is a bug waiting to happen.
+      SHAZAM_DB_PATH: /data/index.db
+      SHAZAM_DOWNLOAD_DIR: /data/downloads
+      SHAZAM_LOG_LEVEL: ${SHAZAM_LOG_LEVEL:-info}
       SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
       SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
     restart: unless-stopped
 
-  # Enabled from Phase 11. Until then the frontend runs on the host with
-  # `npm run dev` and talks to the engine on :5000.
+  # The frontend runs on the host rather than here: Vite's dev server wants the
+  # host's filesystem for HMR, and containerising it buys nothing until there is
+  # something to deploy. `./start.sh` starts both and prints the links.
   #
   # frontend:
   #   build:
