@@ -21,10 +21,11 @@ data/
 *.sqlite3
 
 # ---------- audio fixtures ----------
-# Track the directory, not the media. Short generated fixtures (sine waves,
-# chirps) are the exception and are force-added.
+# Track the directory, not the media. Test fixtures are synthesised in
+# helper_test.go rather than committed, so anything that lands here is a personal
+# corpus and stays local.
 backend-engine/testdata/audio/*
-!backend-engine/testdata/audio/.gitkeep
+!backend-engine/testdata/audio/README.md
 
 # ---------- secrets ----------
 .env

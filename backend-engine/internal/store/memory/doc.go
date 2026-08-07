@@ -1,5 +1,6 @@
 // Package memory is an in-memory Storage implementation used to keep tests fast.
 //
 // Planned files:
-//   memory.go
+//
+//	memory.go
 package memory

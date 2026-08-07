@@ -6,7 +6,8 @@
 # ffmpeg, yt-dlp and the Go toolchain all live inside the images. Pass --local
 # to any Go-based command to use a host toolchain instead.
 #
-#   ./start.sh help
+#   ./start.sh            start the local stack
+#   ./start.sh --help     everything else
 #
 set -euo pipefail
 
@@ -130,7 +131,7 @@ cmd_doctor() {
 
   echo
   [[ $fail -eq 0 ]] || die "missing required dependencies"
-  ok "ready — run ./start.sh dev"
+  ok "ready — run ./start.sh"
 }
 
 cmd_build() {
@@ -304,47 +305,48 @@ cmd_help() {
   cat <<EOF
 ${C_BLD}shazam-algorithm${C_OFF}
 
-  ${C_DIM}./start.sh <command> [options]${C_OFF}
+  ${C_BLD}./start.sh${C_OFF}                Start the local stack ${C_DIM}(build + run + follow logs)${C_OFF}
+  ${C_DIM}./start.sh --<feature> [args]${C_OFF}
 
 ${C_BLD}Setup${C_OFF}
-  doctor                    Check host dependencies
-  build [--no-cache]        Build the engine image  ${C_DIM}(--local: native binaries to ./bin)${C_OFF}
+  --doctor                  Check host dependencies
+  --build [--no-cache]      Build the engine image  ${C_DIM}(--local: native binaries to ./bin)${C_OFF}
 
 ${C_BLD}Lifecycle${C_OFF}
-  dev                       Build, start, and follow logs in the foreground
-  up                        Start detached
-  restart                   Rebuild and recreate the container
-  stop [-v]                 Stop and remove containers
-  logs [-f]                 Show engine logs
-  status                    Container status
-  shell                     Root shell inside the engine container
+  --up                      Start detached
+  --restart                 Rebuild and recreate the container
+  --stop [-v]               Stop and remove containers
+  --logs [-f]               Show engine logs
+  --status                  Container status
+  --shell                   Root shell inside the engine container
 
 ${C_BLD}Engine${C_OFF}  ${C_DIM}(paths are container paths: /data, /testdata)${C_OFF}
-  index <dir>               Fingerprint a directory of audio into the index
-  find <file>               Identify a recording
-  fetch <song-id>           Download the original recording of a matched song
-  stats                     Index statistics
-  erase <what>              Clear fingerprints / songs / all
-  engine <args...>          Raw passthrough to the engine binary
+  --index <dir>             Fingerprint a directory of audio into the index
+  --find <file>             Identify a recording
+  --fetch <song-id>         Download the original recording of a matched song
+  --stats                   Index statistics
+  --erase <what>            Clear fingerprints / songs / all
+  --engine <args...>        Raw passthrough to the engine binary
 
 ${C_BLD}Development${C_OFF}
-  test [--race|--cover|--bench] [pkg]
-  lint
-  fmt
-  frontend <install|dev|build>
-  clean [--all]
+  --test [--race|--cover|--bench] [pkg]
+  --lint
+  --fmt
+  --frontend <install|dev|build>
+  --clean [--all]
 
 ${C_BLD}Global options${C_OFF}
   --local                   Use host Go toolchain instead of containers
 
 ${C_BLD}Examples${C_OFF}
-  ${C_DIM}./start.sh doctor${C_OFF}
-  ${C_DIM}./start.sh dev${C_OFF}
-  ${C_DIM}./start.sh index /testdata/audio${C_OFF}
-  ${C_DIM}./start.sh find /testdata/audio/sample.wav${C_OFF}
-  ${C_DIM}./start.sh fetch 42 -format mp3${C_OFF}
-  ${C_DIM}./start.sh test --race${C_OFF}
-  ${C_DIM}./start.sh --local test${C_OFF}
+  ${C_DIM}./start.sh${C_OFF}                          ${C_DIM}# the usual one${C_OFF}
+  ${C_DIM}./start.sh --doctor${C_OFF}
+  ${C_DIM}./start.sh --index /testdata/audio${C_OFF}
+  ${C_DIM}./start.sh --find /testdata/audio/sample.wav${C_OFF}
+  ${C_DIM}./start.sh --fetch 42 -format mp3${C_OFF}
+  ${C_DIM}./start.sh --local --test --race${C_OFF}
+
+${C_DIM}The bare verbs (doctor, test, …) still work if you prefer them.${C_OFF}
 EOF
 }
 
@@ -360,10 +362,12 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-cmd="${1:-help}"
+# Bare `./start.sh` starts the local stack. Everything else is an extra feature
+# reached through a --flag.
+cmd="${1:-dev}"
 [[ $# -gt 0 ]] && shift
 
-# Accept --dev / --build / --restart as aliases for the bare verbs.
+# --doctor, --test, --build … are the documented form; the bare verbs still work.
 cmd="${cmd#--}"
 
 case "$cmd" in

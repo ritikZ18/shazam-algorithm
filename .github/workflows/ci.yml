@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: "1.22"
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: backend-engine/go.sum
+
+      # The audio package decodes real MP3/FLAC/OGG/M4A through ffmpeg. Without
+      # it those tests skip rather than fail, which would quietly hollow out CI.
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: gofmt
+        working-directory: backend-engine
+        run: |
+          unformatted="$(gofmt -s -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::these files need gofmt -s -w:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        working-directory: backend-engine
+        run: go vet ./...
+
+      - name: go test -race
+        working-directory: backend-engine
+        run: go test -race -coverprofile=coverage.out -covermode=atomic ./...
+
+      - name: Coverage summary
+        working-directory: backend-engine
+        run: go tool cover -func=coverage.out | tail -1
+
+  fuzz:
+    name: fuzz smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: backend-engine/go.sum
+
+      # A short run per target on every push. It will not find deep bugs, but it
+      # does catch a regression that makes the seed corpus itself panic, and any
+      # crasher committed under testdata/fuzz is replayed by `go test` above.
+      - name: Fuzz the WAV parser
+        working-directory: backend-engine
+        run: |
+          go test ./internal/audio -run '^$' -fuzz FuzzDecodeWAV     -fuzztime 60s
+          go test ./internal/audio -run '^$' -fuzz FuzzPeekWAVFormat -fuzztime 60s
+
+  lint:
+    name: golangci-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: backend-engine/go.sum
+      - uses: golangci/golangci-lint-action@v6
+        with:
+          version: v1.59
+          working-directory: backend-engine
+
+  image:
+    name: docker build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the engine image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend-engine
+          push: false
+          load: true
+          tags: shazam-engine:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The whole point of containerising the engine is that the runtime tools
+      # ship with it. If either is missing the image is broken regardless of
+      # whether the Go build succeeded.
+      - name: Verify bundled tooling
+        run: |
+          docker run --rm --entrypoint ffmpeg shazam-engine:ci -version | head -1
+          docker run --rm --entrypoint yt-dlp shazam-engine:ci --version
+          docker run --rm shazam-engine:ci --help || true
