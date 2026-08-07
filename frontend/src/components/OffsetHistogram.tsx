@@ -49,20 +49,25 @@ export function OffsetHistogram({
             <div
               key={i}
               className={`flex-1 rounded-t-[2px] ${
-                isWinner ? 'grad-signal' : 'bg-violet-200'
+                isWinner ? 'grad-signal' : 'bg-brand-200'
               } ${animate ? 'motion-safe:animate-bar-grow' : ''}`}
               style={{
                 height: `${heightPct}%`,
                 ...(animate ? { animationDelay: `${i * 12}ms` } : {}),
+                // The only glow in the design system, allowed because the
+                // winning bucket is the product's thesis. Follows the palette.
                 ...(isWinner
-                  ? { filter: 'drop-shadow(0 0 14px rgba(217,70,239,0.6))' }
+                  ? {
+                      filter:
+                        'drop-shadow(0 0 14px color-mix(in srgb, var(--color-signal-500) 60%, transparent))',
+                    }
                   : {}),
               }}
             />
           );
         })}
       </div>
-      <div className="h-px w-full bg-violet-600/20" />
+      <div className="h-px w-full bg-brand-600/20" />
     </div>
   );
 }

@@ -57,7 +57,7 @@ export function HistorySheet({
         type="button"
         aria-label="Close history"
         onClick={onClose}
-        className="absolute inset-0 bg-violet-900/20 backdrop-blur-[2px]"
+        className="absolute inset-0 bg-brand-900/20 backdrop-blur-[2px]"
       />
 
       <div
@@ -72,9 +72,9 @@ export function HistorySheet({
                    sm:rounded-t-none sm:rounded-l-[22px]"
       >
         <div className="sticky top-0 flex items-center gap-2 bg-white/60 px-4 py-3 backdrop-blur-xl">
-          <h2 className="text-[18px] font-medium text-violet-900">History</h2>
+          <h2 className="text-[18px] font-medium text-brand-900">History</h2>
           {entries.length > 0 && (
-            <span className="font-mono text-[12px] text-violet-400">
+            <span className="font-mono text-[12px] text-brand-400">
               {entries.length}
             </span>
           )}
@@ -89,7 +89,7 @@ export function HistorySheet({
               type="button"
               onClick={onClose}
               aria-label="Close history"
-              className="grid size-11 place-items-center rounded-md text-violet-600 sm:size-9"
+              className="grid size-11 place-items-center rounded-md text-brand-600 sm:size-9"
             >
               <Icon name="close" size={18} />
             </button>
@@ -121,16 +121,16 @@ export function HistorySheet({
               <li key={entry.id} className="glass-sm rounded-lg p-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate text-[14px] font-medium text-violet-900">
+                    <p className="truncate text-[14px] font-medium text-brand-900">
                       {entry.match?.songTitle ?? 'No match'}
                     </p>
-                    <p className="mt-0.5 truncate text-[12px] text-violet-600">
+                    <p className="mt-0.5 truncate text-[12px] text-brand-600">
                       {entry.match
                         ? `${entry.match.songArtist} · from ${mmss(entry.match.timestamp)}`
                         : 'Nothing in the index matched this recording'}
                     </p>
                   </div>
-                  <span className="shrink-0 text-[11px] text-violet-400">
+                  <span className="shrink-0 text-[11px] text-brand-400">
                     {relativeTime(entry.at)}
                   </span>
                 </div>
@@ -172,8 +172,8 @@ export function HistorySheet({
                     type="button"
                     onClick={() => onRemove(entry.id)}
                     aria-label={`Remove ${entry.match?.songTitle ?? 'this entry'} from history`}
-                    className="ml-auto grid size-11 place-items-center rounded-md text-violet-300
-                               hover:text-violet-600 sm:size-8"
+                    className="ml-auto grid size-11 place-items-center rounded-md text-brand-300
+                               hover:text-brand-600 sm:size-8"
                   >
                     <Icon name="trash" size={15} />
                   </button>

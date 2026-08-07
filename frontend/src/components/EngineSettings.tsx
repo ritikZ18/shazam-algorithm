@@ -81,7 +81,7 @@ export function EngineSettings({
         type="button"
         aria-label="Close"
         onClick={onClose}
-        className="absolute inset-0 bg-violet-900/20 backdrop-blur-[2px]"
+        className="absolute inset-0 bg-brand-900/20 backdrop-blur-[2px]"
       />
 
       <div
@@ -93,10 +93,10 @@ export function EngineSettings({
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 id="engine-settings-title" className="text-[18px] font-medium text-violet-900">
+            <h2 id="engine-settings-title" className="text-[18px] font-medium text-brand-900">
               Engine address
             </h2>
-            <p className="mt-1 text-[13px] text-violet-600">
+            <p className="mt-1 text-[13px] text-brand-600">
               Where this page looks for the recognition engine.
             </p>
           </div>
@@ -104,7 +104,7 @@ export function EngineSettings({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="grid size-11 shrink-0 place-items-center rounded-md text-violet-600 sm:size-9"
+            className="grid size-11 shrink-0 place-items-center rounded-md text-brand-600 sm:size-9"
           >
             <Icon name="close" size={18} />
           </button>
@@ -131,9 +131,9 @@ export function EngineSettings({
           spellCheck={false}
           placeholder="https://something.trycloudflare.com"
           aria-invalid={error !== null}
-          className="mt-4 w-full rounded-md border border-[rgba(124,58,237,0.25)] bg-white/80
-                     px-3 py-2.5 font-mono text-[13px] text-violet-900
-                     placeholder:text-violet-300"
+          className="mt-4 w-full rounded-md border border-brand-600/25 bg-white/80
+                     px-3 py-2.5 font-mono text-[13px] text-brand-900
+                     placeholder:text-brand-300"
         />
 
         {error && (
@@ -142,10 +142,10 @@ export function EngineSettings({
           </p>
         )}
 
-        <p className="mt-3 text-[12px] leading-relaxed text-violet-600">
+        <p className="mt-3 text-[12px] leading-relaxed text-brand-600">
           Running the engine on your own machine behind a tunnel? Paste the tunnel
           address here. You can also open this page with{' '}
-          <code className="font-mono text-violet-700">?engine=…</code> and it will be
+          <code className="font-mono text-brand-700">?engine=…</code> and it will be
           remembered.
         </p>
 
@@ -162,10 +162,10 @@ export function EngineSettings({
           )}
         </div>
 
-        <div className="mt-4 border-t border-violet-600/12 pt-3">
+        <div className="mt-4 border-t border-brand-600/12 pt-3">
           {confirmingDisconnect ? (
             <div className="space-y-2">
-              <p className="text-[12px] text-violet-600">
+              <p className="text-[12px] text-brand-600">
                 This forgets the address and the access key on this device. Your
                 history stays.
               </p>
@@ -194,7 +194,7 @@ export function EngineSettings({
             <button
               type="button"
               onClick={() => setConfirmingDisconnect(true)}
-              className="text-[12px] font-medium text-violet-600 underline underline-offset-2"
+              className="text-[12px] font-medium text-brand-600 underline underline-offset-2"
             >
               Disconnect this device
             </button>

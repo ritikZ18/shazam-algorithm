@@ -39,12 +39,12 @@ export function Toast({
       {message.tone === 'danger' && (
         <Icon name="alert" size={16} className="text-[#B91C1C]" />
       )}
-      <p className="text-[13px] text-violet-900">{message.text}</p>
+      <p className="text-[13px] text-brand-900">{message.text}</p>
       <button
         type="button"
         onClick={() => onDismiss(message.id)}
         aria-label="Dismiss"
-        className="ml-1 grid size-6 place-items-center rounded text-violet-400"
+        className="ml-1 grid size-6 place-items-center rounded text-brand-400"
       >
         <Icon name="close" size={14} />
       </button>

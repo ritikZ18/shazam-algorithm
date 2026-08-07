@@ -60,7 +60,7 @@ export function DownloadRow({
   return (
     <div className="glass-md rounded-lg p-3">
       <div className="flex items-center justify-between gap-3">
-        <p className="min-w-0 truncate text-[13px] font-medium text-violet-900">{title}</p>
+        <p className="min-w-0 truncate text-[13px] font-medium text-brand-900">{title}</p>
 
         {job.state === 'ready' ? (
           <Chip tone="success">Ready</Chip>
@@ -69,19 +69,19 @@ export function DownloadRow({
             {rejected ? 'Retrying' : 'Failed'}
           </Chip>
         ) : (
-          <span className="shrink-0 text-[11px] font-medium tracking-[0.02em] text-violet-600">
+          <span className="shrink-0 text-[11px] font-medium tracking-[0.02em] text-brand-600">
             {label(job)}
           </span>
         )}
       </div>
 
       {job.state !== 'ready' && job.state !== 'failed' && (
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-violet-200">
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-brand-200">
           {job.state === 'resolving' || job.state === 'queued' ? (
             // No percentage exists yet, so an indeterminate bar is honest where a
             // fake 10% would not be.
             <div className="relative h-full w-full overflow-hidden">
-              <div className="absolute inset-y-0 w-1/3 rounded-full bg-violet-400 motion-safe:animate-shimmer" />
+              <div className="absolute inset-y-0 w-1/3 rounded-full bg-brand-400 motion-safe:animate-shimmer" />
             </div>
           ) : (
             <div
@@ -100,7 +100,7 @@ export function DownloadRow({
 
       {(job.state === 'ready' || job.state === 'failed') && (
         <div className="mt-2 flex items-center justify-between gap-2">
-          <p className="min-w-0 flex-1 truncate text-[12px] text-violet-600">
+          <p className="min-w-0 flex-1 truncate text-[12px] text-brand-600">
             {label(job)}
           </p>
           {job.state === 'ready' ? (
@@ -108,8 +108,8 @@ export function DownloadRow({
               href={downloadFileUrl(job.id)}
               download
               className="inline-flex h-8 min-h-11 shrink-0 items-center rounded-md border
-                         border-[rgba(124,58,237,0.25)] bg-white/75 px-3 text-[13px]
-                         font-medium text-violet-600 sm:min-h-8"
+                         border-brand-600/25 bg-white/75 px-3 text-[13px]
+                         font-medium text-brand-600 sm:min-h-8"
             >
               Save
             </a>

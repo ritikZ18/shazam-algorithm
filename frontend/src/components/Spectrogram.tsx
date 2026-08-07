@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { resolveToken } from '../hooks/useTheme';
 
 /**
  * Live frequency display, on canvas rather than DOM nodes.
@@ -18,11 +19,15 @@ export function Spectrogram({
   active,
   bars = 32,
   className = '',
+  theme,
 }: {
   analyser: AnalyserNode | null;
   active: boolean;
   bars?: number;
   className?: string;
+  /** Included only as an effect dependency: canvas cannot read CSS custom
+   *  properties, so the palette has to be re-resolved when it changes. */
+  theme?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frameRef = useRef<number | undefined>(undefined);
@@ -48,6 +53,12 @@ export function Spectrogram({
     observer.observe(canvas);
 
     const data = analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
+
+    // Resolved once per theme change, never inside the draw loop —
+    // getComputedStyle forces a style recalculation, and this runs at 60fps.
+    const peakColor = resolveToken('--color-signal-500', '#D946EF');
+    const liveColor = resolveToken('--color-brand-400', '#A78BFA');
+    const idleColor = resolveToken('--color-brand-200', '#DDD6FE');
 
     const draw = () => {
       const rect = canvas.getBoundingClientRect();
@@ -88,10 +99,10 @@ export function Spectrogram({
 
         ctx.fillStyle =
           active && m >= threshold
-            ? '#D946EF' // a detected peak
+            ? peakColor // a detected peak — the fuchsia budget, well spent
             : active
-              ? '#A78BFA'
-              : '#DDD6FE'; // inactive
+              ? liveColor
+              : idleColor;
 
         const r = Math.min(2, barWidth / 2);
         ctx.beginPath();
@@ -127,7 +138,9 @@ export function Spectrogram({
       observer.disconnect();
       document.removeEventListener('visibilitychange', startIfVisible);
     };
-  }, [analyser, active, bars]);
+    // `theme` is unused in the body on purpose — it is here so a palette swap
+    // tears down the loop and re-resolves the canvas colours.
+  }, [analyser, active, bars, theme]);
 
   return (
     <div

@@ -37,14 +37,14 @@ export function MatchCard({
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="truncate text-[15px] font-medium text-violet-900">
+          <h3 className="truncate text-[15px] font-medium text-brand-900">
             {match.songTitle}
           </h3>
-          <p className="mt-0.5 truncate text-[12px] text-violet-600">
+          <p className="mt-0.5 truncate text-[12px] text-brand-600">
             {match.songArtist} · from {mmss(match.timestamp)}
           </p>
         </div>
-        <span className="grad-violet shrink-0 rounded-full px-2.5 py-1 font-mono text-[12px] font-medium text-white">
+        <span className="grad-brand shrink-0 rounded-full px-2.5 py-1 font-mono text-[12px] font-medium text-white">
           {match.score}
         </span>
       </div>

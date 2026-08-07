@@ -46,6 +46,53 @@
   }
 }
 
+/* 4. The ambient backdrop.
+      Added against the original "three moments only" rule, deliberately: the
+      glass recipe needs something saturated behind it to blur, and a static
+      gradient gives the panels nothing to work with.
+
+      Transform only — never top/left/width, which would force layout on every
+      frame. Translation and scale are compositor-driven, so the browser can run
+      these off the main thread.
+
+      The periods are deliberately long and mutually prime-ish, so the three
+      blobs never resynchronise into an obvious loop. */
+@keyframes drift-a {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(6vw, 8vh, 0) scale(1.12);
+  }
+  66% {
+    transform: translate3d(-4vw, 4vh, 0) scale(0.94);
+  }
+}
+
+@keyframes drift-b {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  40% {
+    transform: translate3d(-8vw, -6vh, 0) scale(1.08);
+  }
+  75% {
+    transform: translate3d(5vw, -3vh, 0) scale(0.9);
+  }
+}
+
+@keyframes drift-c {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(7vw, -9vh, 0) scale(1.15);
+  }
+}
+
 /* Indeterminate progress, for the resolving state where no percentage exists
    yet. Not ambient — it is bound to a job that is actually running. */
 @keyframes shimmer {
@@ -76,4 +123,21 @@
 
 @utility animate-shimmer {
   animation: shimmer 1400ms var(--ease-standard) infinite;
+}
+
+/* Blobs.
+   Long periods because every frame of movement forces the glass panels above to
+   recompute their backdrop-filter, which is the most expensive thing on the
+   page. At 30-45 seconds the motion is barely perceptible frame to frame and the
+   cost is spread thin; at 3 seconds it would eat the frame budget on a phone. */
+@utility blob-a {
+  animation: drift-a 38s ease-in-out infinite;
+}
+
+@utility blob-b {
+  animation: drift-b 45s ease-in-out infinite;
+}
+
+@utility blob-c {
+  animation: drift-c 31s ease-in-out infinite;
 }

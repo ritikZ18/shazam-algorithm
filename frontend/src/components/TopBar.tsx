@@ -12,31 +12,33 @@ export function TopBar({
   online,
   onOpenHistory,
   onOpenSettings,
+  onOpenTheme,
   historyCount,
 }: {
   stats: EngineStats | null;
   online: boolean;
   onOpenHistory: () => void;
   onOpenSettings: () => void;
+  onOpenTheme: () => void;
   historyCount: number;
 }) {
   return (
     <header className="glass-sm pt-safe sticky top-0 z-30">
       <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4">
-        <span className="grad-violet grid size-7 shrink-0 place-items-center rounded-lg text-white">
+        <span className="grad-brand grid size-7 shrink-0 place-items-center rounded-lg text-white">
           <Icon name="wave" size={16} />
         </span>
-        <h1 className="text-[15px] font-medium text-violet-900">Engine</h1>
+        <h1 className="text-[15px] font-medium text-brand-900">Engine</h1>
 
-        <div className="ml-auto flex items-center gap-3 text-[12px] text-violet-600">
+        <div className="ml-auto flex items-center gap-3 text-[12px] text-brand-600">
           {stats && (
             <span className="font-mono">
               {integer(stats.songs)}
-              <span className="ml-1 hidden text-violet-400 sm:inline">songs</span>
+              <span className="ml-1 hidden text-brand-400 sm:inline">songs</span>
             </span>
           )}
           {stats && (
-            <span className="hidden font-mono text-violet-400 md:inline">
+            <span className="hidden font-mono text-brand-400 md:inline">
               {stats.engineVersion}
             </span>
           )}
@@ -58,15 +60,31 @@ export function TopBar({
             <span className="hidden sm:inline">{online ? 'ready' : 'offline'}</span>
           </button>
 
+          {/* The swatch is the affordance: three discs in the current palette
+              say "colour lives here" without needing a label or a paintbrush
+              icon that could mean half a dozen things. */}
+          <button
+            type="button"
+            onClick={onOpenTheme}
+            aria-label="Change colour theme"
+            className="grid size-11 place-items-center rounded-md sm:size-9"
+          >
+            <span className="flex items-center">
+              <span className="size-3.5 rounded-full border border-white/70 bg-brand-400" />
+              <span className="-ml-1.5 size-3.5 rounded-full border border-white/70 bg-brand-700" />
+              <span className="-ml-1.5 size-3.5 rounded-full border border-white/70 bg-signal-500" />
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={onOpenHistory}
             aria-label={`History, ${historyCount} ${historyCount === 1 ? 'entry' : 'entries'}`}
-            className="relative grid size-11 place-items-center rounded-md text-violet-600 sm:size-9"
+            className="relative grid size-11 place-items-center rounded-md text-brand-600 sm:size-9"
           >
             <Icon name="history" size={18} />
             {historyCount > 0 && (
-              <span className="absolute top-1 right-1 size-1.5 rounded-full bg-fuchsia-500" />
+              <span className="absolute top-1 right-1 size-1.5 rounded-full bg-signal-500" />
             )}
           </button>
         </div>

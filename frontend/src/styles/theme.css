@@ -3,9 +3,7 @@
 /* ---------------------------------------------------------------------------
    Fonts
    Self-hosted so there is no third-party request on the critical path. The
-   woff2 files are not in the repo — see public/fonts/README.md. Until they are
-   dropped in, the fallback stack renders and nothing breaks; the layout shifts
-   slightly once the real faces land, which is what font-display:swap describes.
+   woff2 files are not in the repo — see public/fonts/README.md.
    --------------------------------------------------------------------------- */
 
 @font-face {
@@ -24,19 +22,38 @@
   font-display: swap;
 }
 
-@theme {
-  --color-violet-50: #f5f3ff;
-  --color-violet-100: #ede9fe;
-  --color-violet-200: #ddd6fe;
-  --color-violet-300: #c4b5fd;
-  --color-violet-400: #a78bfa;
-  --color-violet-500: #8b5cf6;
-  --color-violet-600: #7c3aed;
-  --color-violet-700: #6d28d9;
-  --color-violet-900: #3b0764;
+/* ---------------------------------------------------------------------------
+   Tokens
+   Named by ROLE, not by hue. The palette is swappable at runtime, so a token
+   called `violet-600` holding orange would be a trap for anyone reading the
+   markup later.
 
-  --color-fuchsia-500: #d946ef;
-  --color-fuchsia-600: #c026d3;
+   Two roles carry the whole interface:
+
+     brand-*   the ramp. 50 is the lightest wash, 900 the heaviest text.
+     signal-*  SIGNAL ONLY — detected peaks, the winning histogram bucket, live
+               progress. At most two on screen at once.
+
+   Every theme fills the same slots, and each slot has a contract:
+
+     brand-600  must reach 4.5:1 on white — it is the secondary text colour
+     brand-900  headings, must be near-black in the hue
+     brand-300  decorative only, never load-bearing text
+   --------------------------------------------------------------------------- */
+
+@theme {
+  --color-brand-50: #f5f3ff;
+  --color-brand-100: #ede9fe;
+  --color-brand-200: #ddd6fe;
+  --color-brand-300: #c4b5fd;
+  --color-brand-400: #a78bfa;
+  --color-brand-500: #8b5cf6;
+  --color-brand-600: #7c3aed;
+  --color-brand-700: #6d28d9;
+  --color-brand-900: #3b0764;
+
+  --color-signal-500: #d946ef;
+  --color-signal-600: #c026d3;
 
   --color-ok: #10b981;
   --color-warn: #f59e0b;
@@ -55,9 +72,129 @@
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
+/* Shadow ink and the ambient wash are derived per theme. Black shadows under a
+   saturated hue go muddy, so the shadow carries the brand hue. */
+:root {
+  --shadow-ink: 76 29 149;
+  --wash-a: #ede9fe;
+  --wash-b: #f3e8ff;
+  --wash-base: #fdfcff;
+  --blob-a: rgba(167, 139, 250, 0.55);
+  --blob-b: rgba(217, 70, 239, 0.4);
+  --blob-c: rgba(109, 40, 217, 0.35);
+}
+
+/* ---------------------------------------------------------------------------
+   Palettes
+   Each keeps the two-hue structure: one ramp plus one accent that fires only on
+   signal events. A single-hue scheme reads muted no matter how far saturation
+   is pushed, which is what the second hue is for.
+
+   The 600 slot is chosen for contrast, not for being the "obvious" mid-tone —
+   orange-600 and cyan-600 both fail AA on white, so those themes take what
+   Tailwind would call 700.
+   --------------------------------------------------------------------------- */
+
+/* Ember — orange ramp, rose signal. */
+:root[data-theme='ember'] {
+  --color-brand-50: #fff7ed;
+  --color-brand-100: #ffedd5;
+  --color-brand-200: #fed7aa;
+  --color-brand-300: #fdba74;
+  --color-brand-400: #fb923c;
+  --color-brand-500: #f97316;
+  --color-brand-600: #c2410c; /* 5.5:1 — orange-600 would be 4.0:1 */
+  --color-brand-700: #9a3412;
+  --color-brand-900: #431407;
+
+  --color-signal-500: #f43f5e;
+  --color-signal-600: #e11d48;
+
+  --shadow-ink: 124 45 18;
+  --wash-a: #ffedd5;
+  --wash-b: #ffe4e6;
+  --wash-base: #fffcf9;
+  --blob-a: rgba(251, 146, 60, 0.5);
+  --blob-b: rgba(244, 63, 94, 0.38);
+  --blob-c: rgba(194, 65, 12, 0.32);
+}
+
+/* Neon — cyan ramp, magenta signal. The classic futurist pairing, and the one
+   that survives a white background; lime or electric green does not. */
+:root[data-theme='neon'] {
+  --color-brand-50: #ecfeff;
+  --color-brand-100: #cffafe;
+  --color-brand-200: #a5f3fc;
+  --color-brand-300: #67e8f9;
+  --color-brand-400: #22d3ee;
+  --color-brand-500: #06b6d4;
+  --color-brand-600: #0e7490; /* 4.9:1 — cyan-600 would be 3.7:1 */
+  --color-brand-700: #155e75;
+  --color-brand-900: #083344;
+
+  --color-signal-500: #e879f9;
+  --color-signal-600: #c026d3;
+
+  --shadow-ink: 8 51 68;
+  --wash-a: #cffafe;
+  --wash-b: #fae8ff;
+  --wash-base: #f8feff;
+  --blob-a: rgba(34, 211, 238, 0.5);
+  --blob-b: rgba(232, 121, 249, 0.42);
+  --blob-c: rgba(14, 116, 144, 0.3);
+}
+
+/* Jade — emerald ramp, amber signal. */
+:root[data-theme='jade'] {
+  --color-brand-50: #ecfdf5;
+  --color-brand-100: #d1fae5;
+  --color-brand-200: #a7f3d0;
+  --color-brand-300: #6ee7b7;
+  --color-brand-400: #34d399;
+  --color-brand-500: #10b981;
+  --color-brand-600: #047857; /* 4.8:1 */
+  --color-brand-700: #065f46;
+  --color-brand-900: #022c22;
+
+  --color-signal-500: #f59e0b;
+  --color-signal-600: #d97706;
+
+  --shadow-ink: 6 78 59;
+  --wash-a: #d1fae5;
+  --wash-b: #fef3c7;
+  --wash-base: #f9fffc;
+  --blob-a: rgba(52, 211, 153, 0.5);
+  --blob-b: rgba(245, 158, 11, 0.34);
+  --blob-c: rgba(4, 120, 87, 0.3);
+}
+
+/* Cobalt — blue ramp, orange signal. The widest hue separation of the five, so
+   the signal reads hardest. */
+:root[data-theme='cobalt'] {
+  --color-brand-50: #eff6ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-200: #bfdbfe;
+  --color-brand-300: #93c5fd;
+  --color-brand-400: #60a5fa;
+  --color-brand-500: #3b82f6;
+  --color-brand-600: #1d4ed8; /* 6.3:1 */
+  --color-brand-700: #1e40af;
+  --color-brand-900: #172554;
+
+  --color-signal-500: #f97316;
+  --color-signal-600: #ea580c;
+
+  --shadow-ink: 23 37 84;
+  --wash-a: #dbeafe;
+  --wash-b: #ffedd5;
+  --wash-base: #fbfdff;
+  --blob-a: rgba(96, 165, 250, 0.52);
+  --blob-b: rgba(249, 115, 22, 0.34);
+  --blob-c: rgba(29, 78, 216, 0.3);
+}
+
 @layer base {
   html {
-    /* iOS Safari inflates font sizes in landscape without this. */
     -webkit-text-size-adjust: 100%;
   }
 
@@ -65,21 +202,18 @@
     font-family: var(--font-sans);
     font-size: 15px;
     line-height: 1.55;
-    color: var(--color-violet-900);
-    /* Rubber-band scrolling past a fixed orb looks broken on iOS. */
+    color: var(--color-brand-900);
     overscroll-behavior-y: none;
+    /* Swapping palette shifts every surface at once; without this it snaps. */
+    transition: color 240ms var(--ease-standard);
   }
 
-  /* Keyboard operability is a hard requirement, and the ring has to survive
-     being drawn over glass — hence an outline rather than a box-shadow. */
   :focus-visible {
-    outline: 2px solid var(--color-violet-600);
+    outline: 2px solid var(--color-brand-600);
     outline-offset: 2px;
     border-radius: inherit;
   }
 
-  /* Touch targets are 44px minimum, which means the tap highlight would be a
-     large grey rectangle on Android. The focus ring covers this role instead. */
   button,
   a {
     -webkit-tap-highlight-color: transparent;
@@ -92,7 +226,7 @@
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
     border: 1px solid rgba(255, 255, 255, 0.85);
-    box-shadow: 0 6px 18px -10px rgba(76, 29, 149, 0.5);
+    box-shadow: 0 6px 18px -10px rgba(var(--shadow-ink) / 0.5);
   }
 
   .glass-md {
@@ -100,7 +234,7 @@
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
     border: 1px solid rgba(255, 255, 255, 0.85);
-    box-shadow: 0 10px 26px -12px rgba(76, 29, 149, 0.5);
+    box-shadow: 0 10px 26px -12px rgba(var(--shadow-ink) / 0.5);
   }
 
   .glass-lg {
@@ -108,33 +242,42 @@
     backdrop-filter: blur(46px);
     -webkit-backdrop-filter: blur(46px);
     border: 1px solid rgba(255, 255, 255, 0.85);
-    box-shadow: 0 18px 40px -18px rgba(76, 29, 149, 0.35);
+    box-shadow: 0 18px 40px -18px rgba(var(--shadow-ink) / 0.35);
   }
 
-  .grad-violet {
-    background: linear-gradient(135deg, #8b5cf6, #6d28d9);
+  .grad-brand {
+    background: linear-gradient(
+      135deg,
+      var(--color-brand-500),
+      var(--color-brand-700)
+    );
   }
 
   .grad-orb {
-    background: linear-gradient(145deg, #a78bfa 0%, #7c3aed 55%, #6d28d9 100%);
+    background: linear-gradient(
+      145deg,
+      var(--color-brand-400) 0%,
+      var(--color-brand-600) 55%,
+      var(--color-brand-700) 100%
+    );
   }
 
   .grad-signal {
-    background: linear-gradient(180deg, #d946ef, #6d28d9);
+    background: linear-gradient(
+      180deg,
+      var(--color-signal-500),
+      var(--color-brand-700)
+    );
   }
 
-  /* The saturated layer that makes the glass read as glass rather than as flat
-     lavender. Without something coloured behind a panel, backdrop-filter has
-     nothing to blur. */
   .page-wash {
     background:
-      radial-gradient(110% 80% at 80% 0%, #ede9fe 0%, rgba(237, 233, 254, 0) 55%),
-      radial-gradient(90% 70% at 5% 15%, #f3e8ff 0%, rgba(243, 232, 255, 0) 60%),
-      #fdfcff;
+      radial-gradient(110% 80% at 80% 0%, var(--wash-a) 0%, transparent 55%),
+      radial-gradient(90% 70% at 5% 15%, var(--wash-b) 0%, transparent 60%),
+      var(--wash-base);
+    transition: background 400ms var(--ease-standard);
   }
 
-  /* Safe-area helpers. The orb sits near the bottom of the mobile layout, which
-     is exactly where the iOS home indicator lives. */
   .pt-safe {
     padding-top: max(env(safe-area-inset-top), 0px);
   }
@@ -143,12 +286,6 @@
     padding-bottom: max(env(safe-area-inset-bottom), 0px);
   }
 }
-
-/* ---------------------------------------------------------------------------
-   Capability and preference fallbacks
-   Each of these degrades one ingredient of the glass recipe. Losing the blur is
-   survivable; losing legibility is not, so opacity rises to compensate.
-   --------------------------------------------------------------------------- */
 
 @supports not (backdrop-filter: blur(1px)) {
   .glass-sm,

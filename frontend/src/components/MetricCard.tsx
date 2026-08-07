@@ -21,10 +21,10 @@ export function MetricCard({
 }) {
   return (
     <div className="glass-sm rounded-lg px-3 py-2.5">
-      <p className="text-[11px] font-medium tracking-[0.02em] text-violet-600">{label}</p>
-      <p className="mt-0.5 font-mono text-[21px] leading-none font-medium text-violet-900">
+      <p className="text-[11px] font-medium tracking-[0.02em] text-brand-600">{label}</p>
+      <p className="mt-0.5 font-mono text-[21px] leading-none font-medium text-brand-900">
         {value}
-        {unit && <span className="ml-0.5 text-[12px] text-violet-400">{unit}</span>}
+        {unit && <span className="ml-0.5 text-[12px] text-brand-400">{unit}</span>}
       </p>
     </div>
   );

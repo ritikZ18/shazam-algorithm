@@ -22,9 +22,10 @@ const sizes: Record<Size, string> = {
 };
 
 const variants: Record<Variant, string> = {
-  primary: 'grad-violet text-white shadow-[0_8px_20px_-8px_rgba(109,40,217,0.7)] hover:brightness-110',
+  primary:
+    'grad-brand text-white shadow-[0_8px_20px_-8px_rgba(var(--shadow-ink)/0.7)] hover:brightness-110',
   ghost:
-    'bg-white/75 text-violet-600 border border-[rgba(124,58,237,0.25)] hover:bg-white/90',
+    'bg-white/75 text-brand-600 border border-brand-600/25 hover:bg-white/90',
   danger: 'bg-[var(--color-bad)] text-white hover:brightness-110',
 };
 

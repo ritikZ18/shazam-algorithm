@@ -15,6 +15,8 @@ import { Icon } from './components/Icon';
 import { HistorySheet } from './components/HistorySheet';
 import { EngineSettings } from './components/EngineSettings';
 import { ConnectGate } from './components/ConnectGate';
+import { ThemePicker } from './components/ThemePicker';
+import { AmbientBackdrop } from './components/AmbientBackdrop';
 import { ToastStack, type ToastMessage } from './components/Toast';
 
 import { useMicrophone } from './hooks/useMicrophone';
@@ -22,6 +24,7 @@ import { useRecognition, MIN_RECOGNITION_SECONDS } from './hooks/useRecognition'
 import { useEngineStats } from './hooks/useEngineStats';
 import { useDownloadJob } from './hooks/useDownloadJob';
 import { useHistory } from './hooks/useHistory';
+import { useTheme } from './hooks/useTheme';
 
 import { identifyFile, ApiError } from './lib/api';
 import { integer, newId, round } from './lib/format';
@@ -32,6 +35,7 @@ const DEFAULT_FORMAT = 'mp3' as const;
 export default function App() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [themeOpen, setThemeOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [fileBusy, setFileBusy] = useState(false);
   const [fileResult, setFileResult] = useState<{
@@ -44,6 +48,7 @@ export default function App() {
   const stats = useEngineStats();
   const history = useHistory();
   const recognition = useRecognition();
+  const { theme, setTheme } = useTheme();
 
   const pushAudio = useCallback(
     (samples: Float32Array, sampleRate: number) =>
@@ -269,22 +274,37 @@ export default function App() {
   // computed, so there is nothing worth rendering until it has answered once.
   if (!everConnected) {
     return (
-      <ConnectGate
-        checking={stats.loading}
-        error={stats.error}
-        onConnect={stats.refresh}
-      />
+      <div className="page-wash min-h-dvh">
+        <AmbientBackdrop />
+        <ConnectGate
+          checking={stats.loading}
+          error={stats.error}
+          onConnect={stats.refresh}
+          onOpenTheme={() => setThemeOpen(true)}
+        />
+        {/* Reachable from the gate too. It is the first screen anyone sees, and
+            being stuck with a palette until you can get past a connection error
+            is a poor first impression. */}
+        <ThemePicker
+          open={themeOpen}
+          current={theme}
+          onSelect={setTheme}
+          onClose={() => setThemeOpen(false)}
+        />
+      </div>
     );
   }
 
   return (
     <div className="page-wash min-h-dvh">
+      <AmbientBackdrop />
       <TopBar
         stats={stats.stats}
         online={engineOnline}
         historyCount={history.entries.length}
         onOpenHistory={() => setHistoryOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenTheme={() => setThemeOpen(true)}
       />
 
       {stats.error && (
@@ -335,13 +355,18 @@ export default function App() {
           ) : (
             <div className="flex flex-col items-center gap-3 py-2">
               <ListenOrb state={orbState} onToggle={toggleListening} />
-              <p className="text-[13px] text-violet-600" aria-live="polite">
+              <p className="text-[13px] text-brand-600" aria-live="polite">
                 {statusLine}
               </p>
             </div>
           )}
 
-          <Spectrogram analyser={mic.analyser} active={listening} className="h-24" />
+          <Spectrogram
+            analyser={mic.analyser}
+            active={listening}
+            className="h-24"
+            theme={theme}
+          />
 
           <div className="grid grid-cols-2 gap-3">
             <MetricCard
@@ -357,7 +382,7 @@ export default function App() {
           </div>
 
           <div className="glass-sm rounded-lg p-3">
-            <p className="mb-2 text-[11px] font-medium tracking-[0.02em] text-violet-600">
+            <p className="mb-2 text-[11px] font-medium tracking-[0.02em] text-brand-600">
               Offset histogram
             </p>
             <OffsetHistogram
@@ -399,7 +424,7 @@ export default function App() {
 
         {/* ---------------- Results ---------------- */}
         <section aria-label="Results" aria-live="polite" className="space-y-4">
-          <h2 className="text-[11px] font-medium tracking-[0.02em] text-violet-600">
+          <h2 className="text-[11px] font-medium tracking-[0.02em] text-brand-600">
             Top matches
           </h2>
 
@@ -442,7 +467,7 @@ export default function App() {
               />
             </div>
           ) : listening || buffering ? (
-            <p className="px-1 text-[13px] text-violet-600">
+            <p className="px-1 text-[13px] text-brand-600">
               {buffering
                 ? `Listening… the engine needs ${MIN_RECOGNITION_SECONDS} seconds before it can match.`
                 : 'Listening…'}
@@ -459,7 +484,7 @@ export default function App() {
 
           {download.job && topMatch && (
             <>
-              <h2 className="pt-1 text-[11px] font-medium tracking-[0.02em] text-violet-600">
+              <h2 className="pt-1 text-[11px] font-medium tracking-[0.02em] text-brand-600">
                 Downloads
               </h2>
               <DownloadRow
@@ -497,6 +522,13 @@ export default function App() {
           recognition.reset();
           setEverConnected(false);
         }}
+      />
+
+      <ThemePicker
+        open={themeOpen}
+        current={theme}
+        onSelect={setTheme}
+        onClose={() => setThemeOpen(false)}
       />
 
       <ToastStack messages={toasts} onDismiss={dismissToast} />

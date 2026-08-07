@@ -36,7 +36,7 @@ export function ListenOrb({
       aria-label={label}
       aria-pressed={listening}
       className={`relative grid ${outer} place-items-center rounded-full
-                  bg-violet-500/10 transition-[background-color,opacity] duration-200
+                  bg-brand-500/10 transition-[background-color,opacity] duration-200
                   ${state === 'requesting' ? 'opacity-60' : ''}
                   ${state === 'blocked' ? 'opacity-50' : ''}`}
     >
@@ -45,13 +45,13 @@ export function ListenOrb({
           {/* Expanding ring — motion-safe only. */}
           <span
             aria-hidden
-            className="absolute inset-0 rounded-full border border-fuchsia-500/40
+            className="absolute inset-0 rounded-full border border-signal-500/40
                        motion-safe:animate-ring motion-reduce:hidden"
           />
           {/* Static substitute under reduced motion. */}
           <span
             aria-hidden
-            className="absolute inset-2 hidden rounded-full border-2 border-fuchsia-500/70
+            className="absolute inset-2 hidden rounded-full border-2 border-signal-500/70
                        motion-reduce:block"
           />
         </>
@@ -61,7 +61,7 @@ export function ListenOrb({
         <span
           data-on={listening}
           className={`grid ${inner} place-items-center rounded-full grad-orb text-white
-                      shadow-[0_12px_30px_-6px_rgba(109,40,217,0.65),inset_0_1px_1px_rgba(255,255,255,0.45)]
+                      shadow-[0_12px_30px_-6px_rgba(var(--shadow-ink)/0.65),inset_0_1px_1px_rgba(255,255,255,0.45)]
                       data-[on=true]:motion-safe:animate-pulse-orb`}
         >
           <Icon name={listening ? 'stop' : 'microphone'} size={size === 'lg' ? 44 : 38} />
