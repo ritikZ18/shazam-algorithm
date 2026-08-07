@@ -1,3 +1,4 @@
+import { engineUrl } from './engine-url';
 import type {
   Confidence,
   DownloadFormat,
@@ -12,11 +13,11 @@ import type {
  * Every failure is normalised into an ApiError carrying a sentence that can be
  * rendered as-is. No component should ever have to interpret an HTTP status, and
  * a raw status code must never reach the screen.
+ *
+ * The base address is resolved per call through engineUrl() rather than captured
+ * once at module load, so changing it in settings takes effect immediately
+ * instead of on the next page load.
  */
-
-/** Default matches the port docker-compose.yml publishes for the engine. */
-export const ENGINE_URL: string =
-  import.meta.env.VITE_ENGINE_URL ?? 'http://localhost:5000';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -64,16 +65,16 @@ async function toApiError(response: Response): Promise<ApiError> {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const base = engineUrl();
   let response: Response;
   try {
-    response = await fetch(`${ENGINE_URL}${path}`, init);
+    response = await fetch(`${base}${path}`, init);
   } catch {
     // A network-level failure is indistinguishable from the engine being down,
-    // and the actionable advice is the same either way.
-    throw new ApiError(
-      `Can't reach the engine. Check it's running on ${ENGINE_URL}.`,
-      0,
-    );
+    // from a tunnel that has stopped, and from a CORS rejection — the browser
+    // deliberately does not say which. The advice is the same for all three, and
+    // naming the address is what makes it actionable.
+    throw new ApiError(`Can't reach the engine at ${base}.`, 0);
   }
   if (!response.ok) throw await toApiError(response);
   return (await response.json()) as T;
@@ -125,5 +126,5 @@ export async function fetchJob(jobId: string, signal?: AbortSignal): Promise<Job
  *  link rather than a fetch — the browser's own download UI is better than
  *  anything reimplemented here. */
 export function downloadFileUrl(jobId: string): string {
-  return `${ENGINE_URL}/api/v1/downloads/${jobId}/file`;
+  return `${engineUrl()}/api/v1/downloads/${jobId}/file`;
 }

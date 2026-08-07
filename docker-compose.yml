@@ -25,6 +25,38 @@ services:
       SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
     restart: unless-stopped
 
+  # Cloudflare tunnel — publishes the engine without a public IP, an open port or
+  # any router configuration. The connection is outbound only.
+  #
+  # Off by default; started with `./start.sh --tunnel`, which is the `tunnel`
+  # profile below.
+  #
+  # Two modes:
+  #
+  #   quick   no account, no domain. A fresh random *.trycloudflare.com hostname
+  #           on every restart, which is why the frontend resolves the engine
+  #           address at runtime instead of baking it into the build.
+  #   named   set TUNNEL_TOKEN. Stable hostname, survives restarts, and can sit
+  #           behind Cloudflare Access.
+  #
+  # SECURITY: a tunnel makes the engine reachable by anyone who has the URL, and
+  # trycloudflare hostnames do get scanned. /api/v1/songs/{id}/download spawns
+  # yt-dlp and writes to this machine's disk. Do not run this open — see
+  # docs/DEPLOYMENT.md.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: shazam-tunnel
+    profiles: [tunnel]
+    depends_on:
+      - engine
+    # `engine` resolves on the compose network, so the port is never published to
+    # the host for the tunnel's benefit.
+    command: >
+      tunnel --no-autoupdate
+      ${TUNNEL_TOKEN:+run --token ${TUNNEL_TOKEN}}
+      ${TUNNEL_TOKEN:---url http://engine:5000}
+    restart: unless-stopped
+
   # The frontend runs on the host rather than here: Vite's dev server wants the
   # host's filesystem for HMR, and containerising it buys nothing until there is
   # something to deploy. `./start.sh` starts both and prints the links.

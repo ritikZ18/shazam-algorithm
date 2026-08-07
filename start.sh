@@ -278,6 +278,74 @@ cmd_up() {
   info "frontend: ./start.sh --frontend dev    stop: ./start.sh --stop"
 }
 
+# Publish the local engine through a Cloudflare tunnel, so a frontend hosted
+# anywhere can reach a backend that has no public address.
+cmd_tunnel() {
+  require_docker
+  ensure_data_dirs
+
+  if [[ "${1:-}" == "--stop" ]]; then
+    compose --profile tunnel stop cloudflared
+    ok "tunnel stopped"
+    return
+  fi
+
+  # The engine has to be up first or the tunnel publishes a connection refused.
+  compose up -d --build engine
+  compose --profile tunnel up -d cloudflared
+
+  if [[ -n "${TUNNEL_TOKEN:-}" ]]; then
+    ok "named tunnel started — hostname is whatever you mapped in the Cloudflare dashboard"
+    info "put that address into the frontend as VITE_ENGINE_URL, or via --settings in the UI"
+    return
+  fi
+
+  info "quick tunnel starting, waiting for the hostname"
+
+  # cloudflared prints the assigned hostname once, to stderr, a second or two in.
+  local url="" i
+  for i in $(seq 1 30); do
+    url="$(compose --profile tunnel logs cloudflared 2>&1 \
+      | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1 || true)"
+    [[ -n "$url" ]] && break
+    sleep 1
+  done
+
+  echo
+  if [[ -z "$url" ]]; then
+    warn "no hostname yet — check ./start.sh --logs-tunnel"
+    return 1
+  fi
+
+  printf '%s┌─ tunnel ─────────────────────────────────────────────%s\n' "$C_BLU" "$C_OFF"
+  echo
+  link "engine"  "$url"
+  link "health"  "$url/healthz"
+  echo
+  printf '  %sPoint the deployed frontend at it%s\n' "$C_BLD" "$C_OFF"
+  link "once"    "https://your-frontend/?engine=$url"
+  printf '   %s%-11s the address is remembered, so the link is only needed once%s\n' \
+    "$C_DIM" "" "$C_OFF"
+  echo
+  # Not a footnote. A quick tunnel is a public URL onto this machine, and the
+  # download endpoint runs yt-dlp locally.
+  printf '  %sThis URL is public and unauthenticated.%s Anyone with it can drive\n' "$C_RED" "$C_OFF"
+  printf '  this engine, including making it download files to this machine.\n'
+  printf '  See docs/DEPLOYMENT.md before sharing it.\n'
+  echo
+  printf '%s└──────────────────────────────────────────────────────%s\n' "$C_BLU" "$C_OFF"
+  echo
+}
+
+cmd_logs_tunnel() {
+  require_docker
+  if [[ $# -eq 0 ]]; then
+    compose --profile tunnel logs --tail=100 cloudflared
+  else
+    compose --profile tunnel logs "$@" cloudflared
+  fi
+}
+
 cmd_restart() {
   require_docker
   ensure_data_dirs
@@ -470,6 +538,11 @@ ${C_BLD}Lifecycle${C_OFF}
   --status                  Container status
   --shell                   Root shell inside the engine container
 
+${C_BLD}Remote access${C_OFF}  ${C_DIM}(read docs/DEPLOYMENT.md first — the URL is public)${C_OFF}
+  --tunnel                  Publish the engine over a Cloudflare tunnel
+  --tunnel --stop           Stop the tunnel
+  --logs-tunnel [-f]        Tunnel logs
+
 ${C_BLD}Engine${C_OFF}  ${C_DIM}(paths are container paths: /data, /testdata)${C_OFF}
   --index <dir>             Fingerprint a directory of audio into the index
   --find <file>             Identify a recording
@@ -491,6 +564,7 @@ ${C_BLD}Global options${C_OFF}
 ${C_BLD}Environment${C_OFF}
   ENGINE_PORT               engine port (default 5000)
   FRONTEND_PORT             vite dev port (default 5173)
+  TUNNEL_TOKEN              named Cloudflare tunnel; unset = quick tunnel
 
 ${C_BLD}Examples${C_OFF}
   ${C_DIM}./start.sh${C_OFF}                          ${C_DIM}# the usual one${C_OFF}
@@ -530,6 +604,8 @@ case "$cmd" in
   dev|start)             cmd_dev "$@" ;;
   up)                    cmd_up "$@" ;;
   links|urls)            print_links ;;
+  tunnel)                cmd_tunnel "$@" ;;
+  logs-tunnel)           cmd_logs_tunnel "$@" ;;
   restart|reload)        cmd_restart "$@" ;;
   stop|down)             cmd_stop "$@" ;;
   logs)                  cmd_logs "$@" ;;

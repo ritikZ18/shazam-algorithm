@@ -8,10 +8,14 @@ import { Button } from './Button';
 export function ErrorBanner({
   message,
   onRetry,
+  onConfigure,
   onDismiss,
 }: {
   message: string;
   onRetry?: () => void;
+  /** Offered when the failure is "can't reach the engine", which is usually an
+   *  address problem rather than something a retry will fix. */
+  onConfigure?: () => void;
   onDismiss?: () => void;
 }) {
   return (
@@ -23,6 +27,11 @@ export function ErrorBanner({
       <Icon name="alert" size={18} className="mt-0.5 shrink-0 text-[#B91C1C]" />
       <p className="flex-1 text-[13px] leading-snug text-[#B91C1C]">{message}</p>
       <div className="flex shrink-0 items-center gap-1">
+        {onConfigure && (
+          <Button variant="ghost" size="sm" onClick={onConfigure}>
+            Set address
+          </Button>
+        )}
         {onRetry && (
           <Button variant="ghost" size="sm" onClick={onRetry}>
             Retry

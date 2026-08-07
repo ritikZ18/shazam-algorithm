@@ -1,4 +1,4 @@
-import { ENGINE_URL } from './api';
+import { engineSocketUrl } from './engine-url';
 import type { ClientAudioFrame, ServerFrame } from './types';
 
 /**
@@ -29,8 +29,7 @@ export interface RecognitionSocketHandlers {
 }
 
 export function streamUrl(): string {
-  const base = ENGINE_URL.replace(/^http/, 'ws');
-  return `${base}/api/v1/stream`;
+  return engineSocketUrl('/api/v1/stream');
 }
 
 export class RecognitionSocket {

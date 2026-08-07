@@ -13,6 +13,7 @@ import { ErrorBanner } from './components/ErrorBanner';
 import { Button } from './components/Button';
 import { Icon } from './components/Icon';
 import { HistorySheet } from './components/HistorySheet';
+import { EngineSettings } from './components/EngineSettings';
 import { ToastStack, type ToastMessage } from './components/Toast';
 
 import { useMicrophone } from './hooks/useMicrophone';
@@ -29,6 +30,7 @@ const DEFAULT_FORMAT = 'mp3' as const;
 
 export default function App() {
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [fileBusy, setFileBusy] = useState(false);
   const [fileResult, setFileResult] = useState<{
@@ -259,7 +261,13 @@ export default function App() {
         onOpenHistory={() => setHistoryOpen(true)}
       />
 
-      {stats.error && <ErrorBanner message={stats.error} onRetry={stats.refresh} />}
+      {stats.error && (
+        <ErrorBanner
+          message={stats.error}
+          onRetry={stats.refresh}
+          onConfigure={() => setSettingsOpen(true)}
+        />
+      )}
       {recognition.error && (
         <ErrorBanner message={recognition.error} onRetry={() => recognition.reset()} />
       )}
@@ -446,6 +454,16 @@ export default function App() {
         onDownloadAgain={onDownloadAgain}
         onRemove={history.remove}
         onClear={history.clear}
+      />
+
+      <EngineSettings
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onSaved={() => {
+          recognition.reset();
+          stats.refresh();
+          toast('Engine address updated');
+        }}
       />
 
       <ToastStack messages={toasts} onDismiss={dismissToast} />
