@@ -32,6 +32,7 @@ import (
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/config"
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/dsp"
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/fingerprint"
+	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/store/sqlite"
 )
 
 var errNotImplemented = errors.New("not implemented yet")
@@ -179,24 +180,136 @@ func runServe(ctx context.Context, args []string) error {
 	return srv.Run(ctx)
 }
 
-// runStats reports index size, song count and hash distribution. Phase 5.
-func runStats(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("stats", flag.ExitOnError)
-	fs.Bool("collisions", false, "include the hash collision histogram")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	return errNotImplemented
+// openStore connects to the index with the current DSP settings.
+//
+// The signature is passed on every open, so an index built with different
+// parameters refuses to load rather than silently matching nothing. That check
+// is the entire reason config.DSP.Signature() exists.
+func openStore(ctx context.Context, cfg config.Config) (*sqlite.Store, error) {
+	return sqlite.Open(ctx, sqlite.Options{
+		Path:         cfg.Storage.DBPath,
+		DSPSignature: cfg.DSP.Signature(),
+	})
 }
 
-// runErase clears stored data. Phase 5.
-func runErase(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("erase", flag.ExitOnError)
-	fs.Bool("yes", false, "skip the confirmation prompt")
+// runStats reports what is in the index.
+func runStats(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("stats", flag.ExitOnError)
+	songs := fs.Bool("songs", false, "list the indexed songs")
+	limit := fs.Int("limit", 50, "how many songs to list")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	return errNotImplemented
+
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	st, err := openStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	stats, err := st.Stats(ctx)
+	if err != nil {
+		return err
+	}
+
+	fmt.Printf("%s\n  %d songs, %d fingerprints\n  dsp signature: %s\n",
+		cfg.Storage.DBPath, stats.Songs, stats.Fingerprints, cfg.DSP.Signature())
+	if stats.Songs > 0 {
+		fmt.Printf("  %.0f fingerprints per song\n",
+			float64(stats.Fingerprints)/float64(stats.Songs))
+	}
+
+	if !*songs {
+		return nil
+	}
+	list, err := st.ListSongs(ctx, *limit, 0)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("\n  %-6s %-32s %-24s %s\n", "id", "title", "artist", "source")
+	for _, s := range list {
+		source := s.YouTubeID
+		if source == "" {
+			source = "—"
+		}
+		fmt.Printf("  %-6d %-32s %-24s %s\n", s.ID, truncate(s.Title, 32), truncate(s.Artist, 24), source)
+	}
+	if len(list) == *limit && stats.Songs > *limit {
+		fmt.Printf("  ... %d more, raise -limit to see them\n", stats.Songs-*limit)
+	}
+	return nil
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n-1] + "…"
+}
+
+// runErase removes songs and their fingerprints.
+//
+// Deleting one song cascades to its fingerprints; deleting everything is the
+// whole file. Both are irreversible and re-indexing is expensive, so neither
+// happens without -yes.
+func runErase(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("erase", flag.ExitOnError)
+	yes := fs.Bool("yes", false, "confirm — required, since this cannot be undone")
+	song := fs.Uint("song", 0, "erase one song by id instead of everything")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	st, err := openStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	if *song != 0 {
+		target, err := st.GetSong(ctx, uint32(*song))
+		if err != nil {
+			return err
+		}
+		if !*yes {
+			return fmt.Errorf("would erase song %d (%s — %s) and every fingerprint "+
+				"belonging to it; re-run with -yes", target.ID, target.Artist, target.Title)
+		}
+		if err := st.DeleteSong(ctx, uint32(*song)); err != nil {
+			return err
+		}
+		fmt.Printf("erased song %d (%s — %s)\n", target.ID, target.Artist, target.Title)
+		return nil
+	}
+
+	stats, err := st.Stats(ctx)
+	if err != nil {
+		return err
+	}
+	if !*yes {
+		return fmt.Errorf("would erase all %d songs and %d fingerprints from %s; "+
+			"re-run with -yes", stats.Songs, stats.Fingerprints, cfg.Storage.DBPath)
+	}
+
+	list, err := st.ListSongs(ctx, 0, 0)
+	if err != nil {
+		return err
+	}
+	for _, s := range list {
+		if err := st.DeleteSong(ctx, s.ID); err != nil {
+			return fmt.Errorf("erasing song %d: %w", s.ID, err)
+		}
+	}
+	fmt.Printf("erased %d songs and %d fingerprints\n", stats.Songs, stats.Fingerprints)
+	return nil
 }
 
 // runSpectrogram decodes a file and renders its spectrogram.

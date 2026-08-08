@@ -3,7 +3,10 @@
 # ---------------------------------------------------------------------------
 # Build stage
 # ---------------------------------------------------------------------------
-FROM golang:1.22-bookworm AS build
+# Must be at or above the go directive in go.mod. modernc.org/sqlite pulled that
+# to 1.25 in Phase 5; an older builder here would silently download a toolchain
+# mid-build, turning an offline or slow build into a confusing failure.
+FROM golang:1.25-bookworm AS build
 
 WORKDIR /src
 

@@ -22,9 +22,30 @@ var Version = "dev"
 // Config is the complete runtime configuration, assembled once at startup and
 // threaded through the packages that need it.
 type Config struct {
-	DSP    DSP
-	Audio  Audio
-	Server Server
+	DSP     DSP
+	Audio   Audio
+	Server  Server
+	Storage Storage
+}
+
+// Storage locates the index and the files fetched alongside it.
+type Storage struct {
+	// DBPath is the SQLite index. Its directory is created on demand.
+	DBPath string
+
+	// DownloadDir is where Phase 7B writes original recordings.
+	DownloadDir string
+}
+
+// Validate reports the first unusable storage setting.
+func (s Storage) Validate() error {
+	if s.DBPath == "" {
+		return fmt.Errorf("storage: database path is empty")
+	}
+	if s.DownloadDir == "" {
+		return fmt.Errorf("storage: download directory is empty")
+	}
+	return nil
 }
 
 // Server configures the HTTP listener.
@@ -187,6 +208,12 @@ func Default() Config {
 			ShutdownTimeout: 15 * time.Second,
 			MaxUploadBytes:  32 << 20, // 32 MiB
 		},
+		Storage: Storage{
+			// Relative, so a checkout works with no configuration. The container
+			// overrides both to /data, which is the mounted volume.
+			DBPath:      "./data/index.db",
+			DownloadDir: "./data/downloads",
+		},
 	}
 }
 
@@ -230,6 +257,11 @@ func Load() (Config, error) {
 		MaxUploadBytes:  e.bytes("SERVER_MAX_UPLOAD_BYTES", c.Server.MaxUploadBytes),
 	}
 
+	c.Storage = Storage{
+		DBPath:      e.str("DB_PATH", c.Storage.DBPath),
+		DownloadDir: e.str("DOWNLOAD_DIR", c.Storage.DownloadDir),
+	}
+
 	if err := e.err(); err != nil {
 		return Config{}, err
 	}
@@ -245,6 +277,9 @@ func (c Config) Validate() error {
 		return err
 	}
 	if err := c.Audio.Validate(); err != nil {
+		return err
+	}
+	if err := c.Storage.Validate(); err != nil {
 		return err
 	}
 	return c.Server.Validate()
