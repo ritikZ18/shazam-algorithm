@@ -7,6 +7,7 @@ package config
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -39,6 +40,16 @@ type Server struct {
 	// a process and writes to local disk.
 	AllowedOrigins []string
 
+	// AccessKey is the shared secret every API request must present as
+	// `Authorization: Bearer <key>`. Empty disables the check.
+	//
+	// Empty by default, because the default deployment is localhost and demanding
+	// a key to run the thing on your own machine is friction with no threat behind
+	// it. The moment the engine is published through a tunnel that reasoning
+	// inverts: CORS stops browsers, and nothing else is stopping anyone. See
+	// AuthEnabled and the tunnel warning in start.sh.
+	AccessKey string
+
 	ReadTimeout     time.Duration
 	WriteTimeout    time.Duration
 	IdleTimeout     time.Duration
@@ -61,8 +72,28 @@ func (s Server) AllowsOrigin(origin string) bool {
 	return false
 }
 
+// AuthEnabled reports whether requests must carry an access key.
+func (s Server) AuthEnabled() bool { return s.AccessKey != "" }
+
+// MinAccessKeyLength is the shortest key the server will start with.
+//
+// A key that reaches the public internet is subject to unthrottled guessing, and
+// the tunnel hostnames this deployment uses do get scanned. 24 characters of the
+// output of `openssl rand -hex 16` is 128 bits; the bar is here so that a key
+// typed by hand as "letmein" fails at startup, on the machine of the person who
+// chose it, rather than silently protecting nothing.
+const MinAccessKeyLength = 24
+
 // Validate reports the first unusable server setting.
 func (s Server) Validate() error {
+	// Checked before the switch so a too-short key is reported even when some
+	// other setting is also wrong — this is the one people will get wrong under
+	// time pressure, with the tunnel already open.
+	if s.AccessKey != "" && len(s.AccessKey) < MinAccessKeyLength {
+		return fmt.Errorf("server: access key is %d characters, minimum is %d — "+
+			"generate one with `openssl rand -hex 16`",
+			len(s.AccessKey), MinAccessKeyLength)
+	}
 	switch {
 	case s.Port <= 0 || s.Port > 65535:
 		return fmt.Errorf("server: port must be in 1-65535, got %d", s.Port)
@@ -191,6 +222,7 @@ func Load() (Config, error) {
 		Host:            e.str("HOST", c.Server.Host),
 		Port:            e.int("PORT", c.Server.Port),
 		AllowedOrigins:  e.origins("ALLOWED_ORIGINS", c.Server.AllowedOrigins),
+		AccessKey:       strings.TrimSpace(e.str("ACCESS_KEY", c.Server.AccessKey)),
 		ReadTimeout:     e.duration("SERVER_READ_TIMEOUT", c.Server.ReadTimeout),
 		WriteTimeout:    e.duration("SERVER_WRITE_TIMEOUT", c.Server.WriteTimeout),
 		IdleTimeout:     e.duration("SERVER_IDLE_TIMEOUT", c.Server.IdleTimeout),

@@ -21,6 +21,10 @@ services:
       SHAZAM_DB_PATH: /data/index.db
       SHAZAM_DOWNLOAD_DIR: /data/downloads
       SHAZAM_LOG_LEVEL: ${SHAZAM_LOG_LEVEL:-info}
+      # The shared access key. Empty means no authentication, which is fine on
+      # localhost and is not fine the moment the tunnel profile is up — see the
+      # SECURITY note on the cloudflared service below.
+      SHAZAM_ACCESS_KEY: ${SHAZAM_ACCESS_KEY:-}
       SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
       SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
     restart: unless-stopped

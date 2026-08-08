@@ -278,6 +278,47 @@ cmd_up() {
   info "frontend: ./start.sh --frontend dev    stop: ./start.sh --stop"
 }
 
+# tunnel_hostname reads the hostname cloudflared registered, waiting for it to
+# appear. It says nothing about whether that hostname still works.
+tunnel_hostname() {
+  local url="" i
+  for i in $(seq 1 30); do
+    url="$(compose --profile tunnel logs cloudflared 2>&1 \
+      | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1 || true)"
+    [[ -n "$url" ]] && break
+    sleep 1
+  done
+  printf '%s' "$url"
+}
+
+# tunnel_serves is the check that actually matters: does a request survive the
+# whole path — DNS, Cloudflare's edge, the tunnel, the engine?
+#
+# /healthz is the right target because it checks nothing else. A failure here is
+# unambiguously the tunnel, which is what makes it worth waiting for.
+tunnel_serves() {
+  local url="$1" i
+  [[ -z "$url" ]] && return 1
+  for i in $(seq 1 10); do
+    if curl -fsS -m 5 -o /dev/null "$url/healthz" 2>/dev/null; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+# tunnel_is_open reports whether the published engine serves an API request to a
+# caller with no credentials.
+#
+# /healthz is deliberately not the probe: it is exempt from authentication on
+# purpose, so it answers either way and would report every engine as open.
+tunnel_is_open() {
+  local url="$1"
+  [[ -z "$url" ]] && return 1
+  curl -fsS -m 8 -o /dev/null "$url/api/v1/stats" 2>/dev/null
+}
+
 # Publish the local engine through a Cloudflare tunnel, so a frontend hosted
 # anywhere can reach a backend that has no public address.
 cmd_tunnel() {
@@ -302,18 +343,36 @@ cmd_tunnel() {
 
   info "quick tunnel starting, waiting for the hostname"
 
-  # cloudflared prints the assigned hostname once, to stderr, a second or two in.
-  local url="" i
-  for i in $(seq 1 30); do
-    url="$(compose --profile tunnel logs cloudflared 2>&1 \
-      | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1 || true)"
-    [[ -n "$url" ]] && break
-    sleep 1
-  done
+  local url
+  url="$(tunnel_hostname)"
+
+  # A hostname in the log is not a working tunnel, and the difference is not
+  # visible from here.
+  #
+  # cloudflared prints its assigned hostname once, on registration, and never
+  # mentions it again. Cloudflare tears down idle quick tunnels after a few
+  # hours; cloudflared then drops into a reconnect loop — "control stream
+  # encountered a failure while serving", retrying every 30 seconds — while that
+  # original line sits in the container log forever. Reading the log therefore
+  # reports a dead hostname as a live one, and the failure surfaces on whatever
+  # device you sent the link to, which is the worst place to debug it.
+  #
+  # So the log only nominates a candidate. Serving a request is what promotes it.
+  if ! tunnel_serves "$url"; then
+    warn "the tunnel's registered hostname no longer answers — recreating it"
+    compose --profile tunnel up -d --force-recreate cloudflared
+    url="$(tunnel_hostname)"
+  fi
 
   echo
   if [[ -z "$url" ]]; then
     warn "no hostname yet — check ./start.sh --logs-tunnel"
+    return 1
+  fi
+  if ! tunnel_serves "$url"; then
+    warn "tunnel is up but $url does not answer"
+    info "the engine itself is fine if ./start.sh --doctor passes; this is the tunnel"
+    info "check ./start.sh --logs-tunnel"
     return 1
   fi
 
@@ -329,9 +388,21 @@ cmd_tunnel() {
   echo
   # Not a footnote. A quick tunnel is a public URL onto this machine, and the
   # download endpoint runs yt-dlp locally.
-  printf '  %sThis URL is public and unauthenticated.%s Anyone with it can drive\n' "$C_RED" "$C_OFF"
-  printf '  this engine, including making it download files to this machine.\n'
-  printf '  See docs/DEPLOYMENT.md before sharing it.\n'
+  #
+  # Asked of the running engine rather than read from .env, because what matters
+  # is whether the thing now on the public internet refuses an anonymous request
+  # — not whether a variable was set somewhere that may not have reached the
+  # container. A stale container with the old environment is exactly the case
+  # that would otherwise print a reassuring message and be wrong.
+  if tunnel_is_open "$url"; then
+    printf '  %sThis URL is public and unauthenticated.%s Anyone with it can drive\n' "$C_RED" "$C_OFF"
+    printf '  this engine, including making it download files to this machine.\n'
+    printf '  Set SHAZAM_ACCESS_KEY in .env and restart: openssl rand -hex 16\n'
+    printf '  See docs/DEPLOYMENT.md before sharing it.\n'
+  else
+    printf '  %sProtected%s — the engine refused an anonymous request. Anyone you\n' "$C_GRN" "$C_OFF"
+    printf '  share this with also needs the access key, entered once per device.\n'
+  fi
   echo
   printf '%s└──────────────────────────────────────────────────────%s\n' "$C_BLU" "$C_OFF"
   echo

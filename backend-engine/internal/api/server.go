@@ -110,9 +110,12 @@ func (s *Server) Handler() http.Handler {
 
 	// Order matters. Recovery outermost so a panic in any later layer still
 	// produces a response; request ID before logging so the log line can carry
-	// it; CORS innermost of the three so preflights are answered without paying
-	// for anything else.
+	// it; CORS next so preflights are answered without paying for anything else;
+	// auth innermost, *inside* CORS, because a browser sends no Authorization
+	// header on a preflight and checking one there would reject every OPTIONS
+	// request — surfacing in the frontend as an unexplained network error.
 	var h http.Handler = mux
+	h = s.withAuth(h)
 	h = s.withCORS(h)
 	h = s.withLogging(h)
 	h = withRequestID(h)
@@ -125,11 +128,20 @@ func (s *Server) Run(ctx context.Context) error {
 	errc := make(chan error, 1)
 
 	go func() {
+		// Whether auth is on belongs in the first line of the log, not in whatever
+		// you can infer from a later 401. "Is this engine open?" is the question
+		// you ask at the moment you publish it, and the answer should not require
+		// reading the environment back out of a running container.
 		s.log.Info("engine listening",
 			"addr", s.cfg.Server.Addr(),
 			"version", config.Version,
 			"origins", s.cfg.Server.AllowedOrigins,
+			"auth", s.cfg.Server.AuthEnabled(),
 		)
+		if !s.cfg.Server.AuthEnabled() {
+			s.log.Warn("no access key set — every API endpoint is open to anyone " +
+				"who can reach this address. Set SHAZAM_ACCESS_KEY before tunnelling.")
+		}
 		if err := s.http.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errc <- err
 			return
