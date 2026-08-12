@@ -1,10 +1,13 @@
 package downloader
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/downloader/ytdlp"
 )
 
 // The failure modes a download actually has.
@@ -53,7 +56,53 @@ var (
 
 	// ErrCancelled means the job was cancelled or the service is shutting down.
 	ErrCancelled = errors.New("downloader: cancelled")
+
+	// ErrUnknownSong means the requested song is not in the index. A caller
+	// mistake rather than a download failure, and reported at request time so the
+	// typo surfaces immediately instead of a minute later in a job status.
+	ErrUnknownSong = errors.New("downloader: no such song in the index")
+
+	// ErrUnsupportedFormat means the requested container is not one we produce.
+	ErrUnsupportedFormat = errors.New("downloader: unsupported audio format")
 )
+
+// translate turns whatever the fetcher returned into one of the errors above.
+//
+// The boundary where yt-dlp's vocabulary stops. Above this line the rest of the
+// program reasons in terms of "geo-blocked" and "removed"; below it there is a
+// process exit status and a page of stderr, and the two must not be confused —
+// which is why every path here produces a typed error even when the mapping is a
+// guess, and the raw text only ever travels as wrapped detail for the log.
+func translate(err error, stderr string) error {
+	if err == nil {
+		return nil
+	}
+	switch {
+	case errors.Is(err, context.Canceled):
+		return ErrCancelled
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, ytdlp.ErrRunTimeout):
+		return fmt.Errorf("%w: %v", ErrTimeout, err)
+	case errors.Is(err, ytdlp.ErrNotInstalled):
+		return fmt.Errorf("%w: %v", ErrToolMissing, err)
+	}
+
+	// An exit status carries the explanation in its output, so classification
+	// happens there. Anything the patterns do not recognise is still a failed
+	// download; it just does not get a specific recovery path.
+	var exit *ytdlp.ExitError
+	if errors.As(err, &exit) {
+		return classifyStderr(exit.Stderr, ErrDownloadFailed)
+	}
+	if stderr != "" {
+		return classifyStderr(stderr, ErrDownloadFailed)
+	}
+	return fmt.Errorf("%w: %v", ErrDownloadFailed, err)
+}
+
+// ErrDownloadFailed is the fallback: something went wrong and none of the known
+// patterns explain it. Deliberately not retryable — retrying a failure nobody
+// understands just spends the same minutes again.
+var ErrDownloadFailed = errors.New("downloader: the download failed")
 
 // stderrPattern maps a yt-dlp diagnostic onto a typed error.
 //
@@ -71,7 +120,15 @@ var stderrPatterns = []stderrPattern{
 	// Order matters: the more specific ones first, because several of these
 	// messages also contain the word "unavailable".
 	{[]string{"sign in to confirm your age", "age-restricted", "age restricted", "confirm you're not a bot"}, ErrAgeRestricted},
-	{[]string{"not available in your country", "geo restricted", "geo-restricted", "blocked it in your country", "not available from your location"}, ErrGeoBlocked},
+	// "in your country" rather than the three full sentences it appears in.
+	// yt-dlp phrases this at least four ways — "not available in your country",
+	// "the uploader has not made this video available in your country", "who has
+	// blocked it in your country on copyright grounds" — and matching each in full
+	// is a list that goes out of date silently. The fragment appears in nothing
+	// else, and it sits above the ErrNotFound patterns on purpose: the copyright
+	// variant also says "Video unavailable", and the country is the more useful
+	// half of that answer.
+	{[]string{"in your country", "geo restricted", "geo-restricted", "not available from your location"}, ErrGeoBlocked},
 	{[]string{"http error 429", "too many requests", "rate-limit", "rate limit"}, ErrThrottled},
 	{[]string{"video unavailable", "this video is unavailable", "video has been removed", "private video", "does not exist", "http error 404", "account associated with this video has been terminated"}, ErrNotFound},
 	{[]string{"unable to extract", "unsupported url", "please report this issue", "extractor", "update to the latest version"}, ErrExtractorOutdated},

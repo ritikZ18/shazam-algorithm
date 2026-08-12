@@ -1,9 +1,14 @@
 package ytdlp
 
 import (
+	"math"
 	"strconv"
 	"strings"
 )
+
+// isFinite rejects the two values ParseFloat will happily produce from text and
+// no arithmetic here can survive.
+func isFinite(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) }
 
 // progressPrefix is the marker this package asks yt-dlp to emit, via
 // --progress-template. Unique so it cannot collide with a video title, a
@@ -36,11 +41,17 @@ func ParseProgress(line string) (float64, bool) {
 	}
 
 	downloaded, err := strconv.ParseFloat(strings.TrimSpace(before), 64)
-	if err != nil {
+	if err != nil || !isFinite(downloaded) {
 		return 0, false
 	}
 	total, err := strconv.ParseFloat(strings.TrimSpace(after), 64)
-	if err != nil || total <= 0 {
+	// The finiteness check has to come before the comparison, not after it.
+	// ParseFloat accepts "NaN" and "Inf" as valid input, and every comparison
+	// against NaN is false — so `total <= 0` waves it through, the division
+	// produces NaN, and both clamps below decline to catch it. A NaN then reaches
+	// the API, where encoding/json refuses to marshal it and the whole status
+	// response fails on a field that was only ever cosmetic.
+	if err != nil || !isFinite(total) || total <= 0 {
 		// Unknown total — a live stream, or a server that sent no length. There
 		// is a download happening but no fraction to report, and inventing one
 		// would produce a bar that jumps backwards.

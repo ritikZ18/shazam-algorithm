@@ -27,6 +27,37 @@ import (
 // DefaultBinary is the executable name, resolved through PATH.
 const DefaultBinary = "yt-dlp"
 
+// waitDelay bounds how long Wait will hang after the process was supposed to be
+// gone.
+//
+// The backstop behind the process-group kill, for the cases that reaches but does
+// not resolve: a child that ignores SIGKILL because it is stuck in uninterruptible
+// I/O, or a platform where the group kill is a no-op. After this elapses, Go
+// closes the pipes itself, the reader unblocks with an error, and Wait returns.
+//
+// Five seconds because it only ever runs on an already-doomed process, and a
+// download that yt-dlp was mid-flush on deserves a moment to write the last of
+// its output before the pipe is pulled out from underneath it.
+const waitDelay = 5 * time.Second
+
+// command builds an exec.Cmd with this package's process handling applied.
+//
+// Every process this package starts goes through here. The environment is
+// restricted rather than inherited: a stray HTTP_PROXY changes where downloads
+// come from, and XDG_CONFIG_HOME changes which config yt-dlp reads, both
+// invisibly and neither reproducibly.
+func command(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}
+
+	isolateProcessGroup(cmd)
+	// Overrides CommandContext's default of killing the direct child only.
+	cmd.Cancel = func() error { return killProcessGroup(cmd) }
+	cmd.WaitDelay = waitDelay
+
+	return cmd
+}
+
 // Runner executes yt-dlp.
 type Runner struct {
 	// Binary is the executable. Empty uses DefaultBinary.
@@ -74,7 +105,7 @@ func (r *Runner) Version(ctx context.Context) (string, error) {
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 
-		out, err := exec.CommandContext(ctx, r.binary(), "--version").Output()
+		out, err := command(ctx, r.binary(), "--version").Output()
 		if err != nil {
 			r.versionErr = fmt.Errorf("ytdlp: reading version: %w", err)
 			return
@@ -115,10 +146,7 @@ func (r *Runner) Download(ctx context.Context, opts Options, onProgress Progress
 	ctx, cancel := context.WithTimeout(ctx, opts.timeout())
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, r.binary(), opts.Args()...)
-	// Do not inherit the parent's environment wholesale — a stray HTTP_PROXY or
-	// XDG_CONFIG_HOME changes behaviour invisibly. PATH is needed to find ffmpeg.
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}
+	cmd := command(ctx, r.binary(), opts.Args()...)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -229,11 +257,10 @@ func (r *Runner) Search(ctx context.Context, query string, n int) ([]SearchResul
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, r.binary(),
+	cmd := command(ctx, r.binary(),
 		"--ignore-config", "--no-warnings", "--no-colors",
 		"--flat-playlist", "--dump-json",
 		"--", SearchURL(query, n))
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}
 
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
