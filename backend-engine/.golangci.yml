@@ -1,0 +1,56 @@
+# golangci-lint configuration for backend-engine.
+#
+# Run via: ./start.sh --lint
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  enable:
+    - errcheck      # unchecked errors, the most common real bug this catches
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - gosimple
+    - bodyclose
+    - errorlint     # %v where %w was meant, and == comparisons on wrapped errors
+    - misspell
+    - unconvert
+    - prealloc      # the DSP loops allocate per frame; growth in a hot path matters
+    - gocritic
+    - revive
+    - nolintlint
+
+linters-settings:
+  errcheck:
+    # Close on a deferred reader and the bufio.Write* family return errors that
+    # are genuinely not actionable; a surfacing failure shows up on Flush.
+    exclude-functions:
+      - (io.Closer).Close
+      - (*bytes.Buffer).WriteString
+      - (*bufio.Writer).WriteString
+      - (*bufio.Writer).WriteByte
+  govet:
+    enable:
+      - shadow
+  revive:
+    rules:
+      - name: exported
+        disabled: true   # package docs cover this; per-symbol comments are noise
+  gocritic:
+    disabled-checks:
+      - ifElseChain      # the DSP code reads better as explicit chains
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  exclude-rules:
+    # Test helpers build deliberately malformed input; the strictness that is
+    # useful in the pipeline is just friction there.
+    - path: _test\.go
+      linters:
+        - errcheck
+        - prealloc
+        - gosec

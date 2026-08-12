@@ -1,0 +1,56 @@
+# ---------- build output ----------
+bin/
+*.exe
+*.test
+*.out
+coverage.out
+
+# ---------- debug artifacts ----------
+# Spectrogram / constellation PNGs written by `--debug`. Useful locally,
+# never committed.
+debug/
+
+# ---------- runtime data ----------
+# The fingerprint index and any audio fetched for the user. Regenerable,
+# potentially large, and not ours to redistribute.
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# ---------- audio fixtures ----------
+# Track the directory, not the media. Test fixtures are synthesised in
+# helper_test.go rather than committed, so anything that lands here is a personal
+# corpus and stays local.
+backend-engine/testdata/audio/*
+!backend-engine/testdata/audio/README.md
+
+# ---------- secrets ----------
+.env
+.env.local
+*.pem
+
+# ---------- frontend ----------
+node_modules/
+dist/
+.vite/
+.next/
+*.tsbuildinfo
+
+# Licensed font binaries — downloaded per frontend/public/fonts/README.md,
+# not ours to redistribute.
+frontend/public/fonts/*.woff2
+frontend/public/fonts/*.woff
+frontend/public/fonts/*.ttf
+
+# ---------- wasm ----------
+wasm/*.wasm
+frontend/public/*.wasm
+
+# ---------- editors / os ----------
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
