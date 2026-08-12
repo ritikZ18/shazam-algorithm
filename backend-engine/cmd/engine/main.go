@@ -19,6 +19,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -32,6 +33,8 @@ import (
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/config"
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/dsp"
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/fingerprint"
+	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/ingest"
+	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/matcher"
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/store/sqlite"
 )
 
@@ -92,27 +95,154 @@ func usage(commands []command) {
 	fmt.Fprint(os.Stderr, "\nRun 'engine <command> -h' for command flags.\n")
 }
 
-// runIndex walks a directory, fingerprints every audio file it finds and writes
-// the result to the index. Phase 7.
+// runIndex fills the index from a directory of audio.
 func runIndex(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("index", flag.ExitOnError)
-	fs.Int("workers", 0, "concurrent fingerprint workers (0 = NumCPU)")
-	fs.Bool("force", false, "re-index songs that are already present")
+	workers := fs.Int("workers", 0, "concurrent fingerprint workers (0 = NumCPU)")
+	force := fs.Bool("force", false, "rebuild songs that are already indexed")
+	verbose := fs.Bool("v", false, "print skipped files too")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	return errNotImplemented
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: engine index [flags] <directory>")
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	st, err := openStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	reporter := ingest.NewReporter(os.Stdout)
+	reporter.Verbose = *verbose
+
+	res, err := ingest.New(st, cfg).Directory(ctx, fs.Arg(0), ingest.Options{
+		Workers:  *workers,
+		Force:    *force,
+		Progress: reporter.Handle,
+	})
+	reporter.Summary(res)
+
+	// A cancelled run is not a failed one — it stopped because someone asked it
+	// to, and everything it finished is committed and will be skipped next time.
+	if errors.Is(err, context.Canceled) {
+		fmt.Println("\ninterrupted — re-run to continue from here")
+		return nil
+	}
+	return err
 }
 
-// runFind fingerprints a query recording and reports the ranked matches. Phase 6.
+// runFind identifies a recording against the index.
 func runFind(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("find", flag.ExitOnError)
-	fs.Int("limit", 20, "maximum number of matches to report")
-	fs.Bool("debug", false, "write spectrogram and constellation PNGs to ./debug")
+	limit := fs.Int("limit", 5, "maximum number of matches to report")
+	from := fs.Float64("from", 0, "start offset in seconds")
+	duration := fs.Float64("duration", 0, "seconds of the file to use (0 = all)")
+	all := fs.Bool("all", false, "show candidates below the confidence floor too")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	return errNotImplemented
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: engine find [flags] <audio-file>")
+	}
+	path := fs.Arg(0)
+
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	st, err := openStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	decoded, err := audio.DecodeFile(ctx, path, cfg.Audio)
+	if err != nil {
+		return err
+	}
+	if *from > 0 || *duration > 0 {
+		end := decoded.Duration
+		if *duration > 0 {
+			end = *from + *duration
+		}
+		if decoded, err = decoded.Slice(*from, end); err != nil {
+			return err
+		}
+	}
+
+	// The confidence policy lives here, not in the matcher. A command-line tool
+	// has to decide what to print, and this is where the cost of a wrong answer
+	// against a missed one is actually known.
+	opts := matcher.Options{Limit: *limit, MinMatchRatio: matcher.SuggestedMinMatchRatio}
+	if *all {
+		// Every floor off, not just the confidence one. The flag exists for the
+		// case where a recording that should match does not, and the useful
+		// distinction there is between "the evidence was thin" and "there was no
+		// evidence" — which a candidate list truncated by two other thresholds
+		// cannot tell you.
+		opts.MinMatchRatio = -1
+		opts.MinAlignedHashes = 1
+		opts.MinMatchedPairs = 1
+	}
+
+	start := time.Now()
+	matches, err := matcher.FindMatchesOpts(ctx, decoded, st, cfg.DSP, opts)
+	elapsed := time.Since(start)
+
+	if errors.Is(err, matcher.ErrNoQueryHashes) {
+		fmt.Printf("%s\n  no hashes — the recording is silent or too short to frame\n", path)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	fmt.Printf("%s\n  %.1fs of audio, queried in %v\n\n",
+		path, decoded.Duration, elapsed.Round(time.Millisecond))
+
+	if len(matches) == 0 {
+		fmt.Println("  no match")
+		if *all {
+			fmt.Println("  nothing in the index shares a single aligned hash with this recording")
+		} else {
+			fmt.Printf("  nothing cleared the %.0f%% confidence floor; -all shows what was considered\n",
+				100*matcher.SuggestedMinMatchRatio)
+		}
+		return nil
+	}
+	if *all {
+		fmt.Printf("  showing everything, including below the %.0f%% confidence floor\n\n",
+			100*matcher.SuggestedMinMatchRatio)
+	}
+
+	fmt.Printf("  %-4s %-30s %-20s %10s %8s %7s %6s\n",
+		"", "title", "artist", "at", "aligned", "ratio", "sep")
+	for i, m := range matches {
+		sep := "∞"
+		if !math.IsInf(m.Separation, 1) {
+			sep = fmt.Sprintf("%.2f", m.Separation)
+		}
+		fmt.Printf("  %-4d %-30s %-20s %10s %8d %6.1f%% %6s\n",
+			i+1, truncate(m.SongTitle, 30), truncate(m.SongArtist, 20),
+			timestamp(m.Timestamp), m.AlignedHashes, 100*m.MatchRatio, sep)
+	}
+
+	top := matches[0]
+	fmt.Printf("\n  %s at %s — %d of %d query hashes agreed\n",
+		top.SongTitle, timestamp(top.Timestamp), top.AlignedHashes, top.QueryHashes)
+	return nil
+}
+
+// timestamp formats milliseconds as m:ss.
+func timestamp(ms uint32) string {
+	totalSeconds := ms / 1000
+	return fmt.Sprintf("%d:%02d.%03d", totalSeconds/60, totalSeconds%60, ms%1000)
 }
 
 // runFetch resolves a matched song to its best available source and downloads the

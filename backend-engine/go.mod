@@ -15,7 +15,10 @@ go 1.25.0
 // It also pulls the go directive to 1.25, which is why Dockerfile's builder image
 // is pinned to 1.25 rather than the 1.22 it started on.
 
-require modernc.org/sqlite v1.56.0
+require (
+	github.com/dhowden/tag v0.0.0-20240417053706-3d75831295e8
+	modernc.org/sqlite v1.56.0
+)
 
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect

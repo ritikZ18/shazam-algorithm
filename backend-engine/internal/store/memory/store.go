@@ -238,6 +238,27 @@ func (s *Store) DeleteSong(ctx context.Context, id uint32) error {
 	return nil
 }
 
+func (s *Store) CountFingerprints(ctx context.Context, songID uint32) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.closed {
+		return 0, store.ErrClosed
+	}
+
+	var n int64
+	for _, couples := range s.couples {
+		for _, c := range couples {
+			if c.SongID == songID {
+				n++
+			}
+		}
+	}
+	return n, nil
+}
+
 func (s *Store) Stats(ctx context.Context) (models.Stats, error) {
 	if err := ctx.Err(); err != nil {
 		return models.Stats{}, err

@@ -489,6 +489,17 @@ func (s *Store) DeleteSong(ctx context.Context, id uint32) error {
 	return nil
 }
 
+func (s *Store) CountFingerprints(ctx context.Context, songID uint32) (int64, error) {
+	// idx_fp_song makes this a lookup rather than a scan of the whole table.
+	var n int64
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM fingerprints WHERE song_id = ?`, int64(songID)).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("sqlite: counting fingerprints for song %d: %w", songID, err)
+	}
+	return n, nil
+}
+
 func (s *Store) Stats(ctx context.Context) (models.Stats, error) {
 	var st models.Stats
 	if err := s.db.QueryRowContext(ctx,

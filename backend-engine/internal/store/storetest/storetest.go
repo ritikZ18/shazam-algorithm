@@ -48,6 +48,7 @@ func Run(t *testing.T, open Open) {
 		{"DeleteSongCascades", testDeleteSongCascades},
 		{"DeleteMissingSongIsNotFound", testDeleteMissingSongIsNotFound},
 		{"Stats", testStats},
+		{"CountFingerprints", testCountFingerprints},
 		{"ResultsAreNotAliased", testResultsAreNotAliased},
 		{"ContextCancellationIsHonoured", testContextCancellation},
 		{"CloseIsIdempotent", testCloseIsIdempotent},
@@ -509,6 +510,41 @@ func testStats(t *testing.T, s store.Storage) {
 	}
 	if stats.Songs != 1 || stats.Fingerprints != 3 {
 		t.Errorf("got %+v, want 1 song and 3 fingerprints", stats)
+	}
+}
+
+// Zero is the signal that a song was registered but its fingerprints never
+// landed — an ingest run killed between the two operations. Without this, dedupe
+// would see the key on the next run, skip the file, and leave that song in the
+// index matching nothing, forever.
+func testCountFingerprints(t *testing.T, s store.Storage) {
+	ctx := context.Background()
+
+	registered := mustRegister(t, s, "Registered Only", "Artist")
+	if n, err := s.CountFingerprints(ctx, registered); err != nil || n != 0 {
+		t.Fatalf("a song with no fingerprints reports %d (err %v), want 0", n, err)
+	}
+
+	full := mustRegister(t, s, "Fully Indexed", "Artist")
+	if err := s.StoreFingerprints(ctx, map[uint32]models.Couple{
+		1: {AnchorTimeMs: 1, SongID: full},
+		2: {AnchorTimeMs: 2, SongID: full},
+		3: {AnchorTimeMs: 3, SongID: full},
+	}); err != nil {
+		t.Fatalf("StoreFingerprints: %v", err)
+	}
+
+	if n, err := s.CountFingerprints(ctx, full); err != nil || n != 3 {
+		t.Fatalf("got %d fingerprints (err %v), want 3", n, err)
+	}
+	// The count is per song, not global.
+	if n, err := s.CountFingerprints(ctx, registered); err != nil || n != 0 {
+		t.Fatalf("the empty song now reports %d, want 0 — the count is not scoped", n)
+	}
+	// A song that does not exist has none. Not an error: the caller is asking
+	// "is there anything here", and "no" is a complete answer.
+	if n, err := s.CountFingerprints(ctx, 9999); err != nil || n != 0 {
+		t.Fatalf("a missing song reports %d (err %v), want 0", n, err)
 	}
 }
 

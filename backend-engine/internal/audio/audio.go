@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/config"
@@ -54,6 +56,35 @@ func newAudioData(samples []float64, sampleRate, channels int) *AudioData {
 		Duration:   float64(len(samples)) / float64(sampleRate),
 		Channels:   channels,
 	}
+}
+
+// supportedExtensions are the container formats worth handing to a decoder.
+//
+// An allowlist rather than "try everything and see", because a directory of
+// music reliably contains things that are not music — cover art, playlists,
+// .DS_Store, .gitkeep — and ffmpeg will spend real time discovering that for
+// each of them. Worse, some demuxers do not fail: given 16 KiB of repeating
+// bytes the amrnb demuxer reports a ten-second stream, logs a corrupt bitstream
+// and exits zero, yielding full-scale noise that indexes perfectly happily.
+var supportedExtensions = map[string]bool{
+	".wav": true, ".wave": true,
+	".mp3": true,
+	".m4a": true, ".mp4": true, ".aac": true,
+	".flac": true,
+	".ogg":  true, ".oga": true, ".opus": true,
+	".wma": true,
+	".aif": true, ".aiff": true,
+}
+
+// IsSupportedFile reports whether a path looks like audio this engine will try
+// to decode. Matching is on the extension alone — it is a filter for directory
+// walks, not a verdict on the contents.
+//
+// Note filepath.Ext(".gitkeep") returns ".gitkeep", not "": a dotfile with no
+// second dot is all extension. A membership test handles that correctly where
+// "does it have an extension" would not.
+func IsSupportedFile(path string) bool {
+	return supportedExtensions[strings.ToLower(filepath.Ext(path))]
 }
 
 // DecodeFile decodes the recording at path.

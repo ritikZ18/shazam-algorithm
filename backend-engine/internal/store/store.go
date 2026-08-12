@@ -94,6 +94,15 @@ type Storage interface {
 	// Returns ErrNotFound if there was no such song.
 	DeleteSong(ctx context.Context, id uint32) error
 
+	// CountFingerprints reports how many fingerprints belong to one song.
+	//
+	// Exists for resume. Registering a song and storing its fingerprints are two
+	// operations, so a run killed between them leaves a song with none — and
+	// because dedupe works on the song key, every later run would see the key,
+	// skip the file, and leave that song permanently in the index matching
+	// nothing. Zero here is how an interrupted file is recognised.
+	CountFingerprints(ctx context.Context, songID uint32) (int64, error)
+
 	// Stats describes the index.
 	Stats(ctx context.Context) (models.Stats, error)
 
