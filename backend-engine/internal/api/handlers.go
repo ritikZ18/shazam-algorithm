@@ -141,7 +141,11 @@ func (s *Server) handleIdentify(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Upload the recording as the multipart field “audio”.")
 		return
 	}
-	defer r.MultipartForm.RemoveAll()
+	defer func() {
+		if err := r.MultipartForm.RemoveAll(); err != nil {
+			s.log.Warn("removing multipart temporary files", "error", err)
+		}
+	}()
 	file, _, err := r.FormFile("audio")
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "Upload the recording as the multipart field “audio”.")
