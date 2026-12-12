@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-labelledby="title desc">
+  <title id="title">Time-offset histogram alignment</title>
+  <desc id="desc">A correct recording creates a dominant time-offset bucket while a distractor has scattered votes.</desc>
+  <rect width="1200" height="420" rx="24" fill="#080d1c"/>
+  <text x="70" y="62" fill="#f8fafc" font-family="Inter,Arial" font-size="27" font-weight="700">Temporal consistency separates signal from collisions</text>
+  <g transform="translate(70 105)" font-family="Inter,Arial">
+    <text x="0" y="0" fill="#a7f3d0" font-size="16" font-weight="700">Correct candidate</text>
+    <path d="M0 230H480M0 20V230" stroke="#475569" stroke-width="2"/>
+    <g fill="#34d399"><rect x="22" y="208" width="25" height="22" rx="3"/><rect x="58" y="201" width="25" height="29" rx="3"/><rect x="94" y="212" width="25" height="18" rx="3"/><rect x="130" y="197" width="25" height="33" rx="3"/><rect x="166" y="207" width="25" height="23" rx="3"/><rect x="202" y="192" width="25" height="38" rx="3"/><rect x="238" y="53" width="25" height="177" rx="3"/><rect x="274" y="190" width="25" height="40" rx="3"/><rect x="310" y="210" width="25" height="20" rx="3"/><rect x="346" y="202" width="25" height="28" rx="3"/><rect x="382" y="211" width="25" height="19" rx="3"/><rect x="418" y="205" width="25" height="25" rx="3"/></g>
+    <path d="M250 45V238" stroke="#6ee7b7" stroke-dasharray="5 5"/><text x="275" y="76" fill="#a7f3d0" font-size="13">coherent offset</text>
+    <text x="210" y="265" fill="#94a3b8" font-size="13">database time − query time</text>
+  </g>
+  <g transform="translate(650 105)" font-family="Inter,Arial">
+    <text x="0" y="0" fill="#fda4af" font-size="16" font-weight="700">Distractor</text>
+    <path d="M0 230H480M0 20V230" stroke="#475569" stroke-width="2"/>
+    <g fill="#fb7185"><rect x="22" y="184" width="25" height="46" rx="3"/><rect x="58" y="205" width="25" height="25" rx="3"/><rect x="94" y="174" width="25" height="56" rx="3"/><rect x="130" y="195" width="25" height="35" rx="3"/><rect x="166" y="211" width="25" height="19" rx="3"/><rect x="202" y="182" width="25" height="48" rx="3"/><rect x="238" y="200" width="25" height="30" rx="3"/><rect x="274" y="177" width="25" height="53" rx="3"/><rect x="310" y="207" width="25" height="23" rx="3"/><rect x="346" y="187" width="25" height="43" rx="3"/><rect x="382" y="198" width="25" height="32" rx="3"/><rect x="418" y="180" width="25" height="50" rx="3"/></g>
+    <text x="150" y="78" fill="#fda4af" font-size="13">collisions remain dispersed</text>
+    <text x="210" y="265" fill="#94a3b8" font-size="13">database time − query time</text>
+  </g>
+</svg>
