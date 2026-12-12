@@ -45,7 +45,7 @@ rather than presented as shipped features.
 | Retrieval/download | Implemented | Source resolution, yt-dlp bridge, verification, cache |
 | HTTP API | Implemented core | Identify, song listing/detail/delete, stats and probes |
 | WebSocket path | In progress | Typed browser protocol and reconnect/queue behavior |
-| Web client | Implemented shell | React 19, TypeScript, spectrum, matches, history, downloads |
+| Web client | Implemented | React 19, microphone-to-REST recognition, file upload, spectrum, matches and history |
 | Evaluation harness | Planned | `cmd/evaluate` is currently a placeholder |
 | Postgres/WASM scale path | Planned | Deferred until a measured baseline exists |
 
@@ -118,9 +118,9 @@ cp .env.example .env
 In another terminal:
 
 ```bash
-./start.sh index /testdata/audio
-./start.sh find /testdata/audio/clip.wav
-./start.sh stats
+./start.sh --index                 # indexes every supported file in ./demo-audio
+./start.sh --find /testdata/audio/clip.wav
+./start.sh --stats
 ```
 
 Development:

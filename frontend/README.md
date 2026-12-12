@@ -3,6 +3,11 @@
 Browser client: capture audio from the microphone, identify it, and offer the
 original recording for download.
 
+Microphone recognition is one-shot: the browser captures up to eight seconds,
+encodes mono PCM as WAV, and submits it to the same `POST /api/v1/identify`
+endpoint used by file upload. The unfinished WebSocket path is reserved for
+future continuous/partial recognition and is not required for the main flow.
+
 **Stack:** Vite 7 · React 19 · TypeScript · Tailwind CSS v4
 **Direction:** mobile-first. The single-column layout is the base; the
 two-column engine console is the `lg:` enhancement.

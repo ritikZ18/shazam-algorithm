@@ -97,6 +97,7 @@ export type RecognitionPhase =
   | 'idle'
   | 'buffering'
   | 'listening'
+  | 'analyzing'
   | 'partial'
   | 'resolved'
   | 'no-match'
