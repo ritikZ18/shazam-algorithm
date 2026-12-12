@@ -89,7 +89,7 @@ var publicPaths = map[string]bool{
 	"/readyz":  true,
 }
 
-// withAuth requires a shared access key on every API request.
+// withAuth requires the administrative key on the route it wraps.
 //
 // This is the whole of the engine's authentication. It is not a session system,
 // there are no users, and it does not pretend to be Phase 8 — it is the one
@@ -124,7 +124,7 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 			)
 			w.Header().Set("WWW-Authenticate", `Bearer realm="engine"`)
 			writeError(w, http.StatusUnauthorized,
-				"This engine needs an access key. Connect again with the right one.")
+				"This operation is restricted to the engine administrator.")
 			return
 		}
 		next.ServeHTTP(w, r)
