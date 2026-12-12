@@ -452,8 +452,8 @@ export default function App() {
               <EmptyState
                 compact
                 icon="music"
-                title="Nothing indexed yet"
-                body="Fingerprint a folder with ./start.sh --index /testdata/audio, then come back."
+                title="The reference index is empty"
+                body="Add permitted audio tracks to ./demo-audio, then run ./start.sh --index ./demo-audio. SignalIndex extracts spectral landmarks and stores them in SQLite; no model training is involved."
                 action={
                   <Button variant="ghost" size="sm" onClick={stats.refresh}>
                     Check again
