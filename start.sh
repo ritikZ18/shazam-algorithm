@@ -649,7 +649,7 @@ ${C_BLD}Remote access${C_OFF}  ${C_DIM}(read docs/DEPLOYMENT.md first — the UR
   --logs-tunnel [-f]        Tunnel logs
 
 ${C_BLD}Engine${C_OFF}  ${C_DIM}(relative --index paths are repo-relative; other absolute paths are container paths)${C_OFF}
-  --index <dir>             Index reference audio into the fingerprint database
+  --index [dir]             Index reference audio ${C_DIM}(default: ./demo-audio)${C_OFF}
   --find <file>             Identify a recording
   --fetch <song-id>         Download the original recording of a matched song
   --stats                   Index statistics
@@ -717,7 +717,9 @@ case "$cmd" in
   status|ps)             cmd_status "$@" ;;
   shell|sh|bash)         cmd_shell "$@" ;;
 
-  index|find|fetch|stats|erase|serve)
+  index)                  [[ $# -gt 0 ]] || set -- ./demo-audio
+                          cmd_engine index "$@" ;;
+  find|fetch|stats|erase|serve)
                          cmd_engine "$cmd" "$@" ;;
   engine)                cmd_engine "$@" ;;
 
