@@ -3,15 +3,23 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/audio"
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/config"
+	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/matcher"
+	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/models"
+	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/store"
 )
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
@@ -68,7 +76,15 @@ func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 
 	// Storage arrives in Phase 5. Reported as pending rather than omitted, so
 	// readiness does not silently look complete while half the engine is missing.
-	checks["storage"] = "pending — Phase 5"
+	if s.store == nil {
+		checks["storage"] = "not configured"
+		ready = false
+	} else if _, err := s.store.Stats(r.Context()); err != nil {
+		checks["storage"] = err.Error()
+		ready = false
+	} else {
+		checks["storage"] = "ok"
+	}
 
 	status := http.StatusOK
 	if !ready {
@@ -79,6 +95,207 @@ func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 		"checks": checks,
 	})
 	_ = r
+}
+
+type matchDTO struct {
+	SongID     uint32  `json:"songId"`
+	SongTitle  string  `json:"songTitle"`
+	SongArtist string  `json:"songArtist"`
+	YouTubeID  string  `json:"youtubeId"`
+	Timestamp  uint32  `json:"timestamp"`
+	Score      float64 `json:"score"`
+}
+
+type confidenceDTO struct {
+	MatchRatio  float64 `json:"matchRatio"`
+	Separation  float64 `json:"separation"`
+	Aligned     int     `json:"aligned"`
+	TotalHashes int     `json:"totalHashes"`
+}
+
+type identifyResponse struct {
+	Matches    []matchDTO   `json:"matches"`
+	Confidence confidenceDTO `json:"confidence"`
+}
+
+func toMatchDTO(m models.Match) matchDTO {
+	return matchDTO{
+		SongID: m.SongID, SongTitle: m.SongTitle, SongArtist: m.SongArtist,
+		YouTubeID: m.YouTubeID, Timestamp: m.Timestamp, Score: m.Score,
+	}
+}
+
+func (s *Server) handleIdentify(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeError(w, http.StatusServiceUnavailable, "The recognition index is not ready.")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, s.cfg.Server.MaxUploadBytes)
+	if err := r.ParseMultipartForm(s.cfg.Server.MaxUploadBytes); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "That recording is too large.")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "Upload the recording as the multipart field “audio”.")
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+	file, _, err := r.FormFile("audio")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "Upload the recording as the multipart field “audio”.")
+		return
+	}
+	defer file.Close()
+
+	decoded, err := audio.Decode(r.Context(), io.LimitReader(file, s.cfg.Server.MaxUploadBytes), s.cfg.Audio)
+	if err != nil {
+		s.log.Info("identify decode rejected", "id", RequestID(r.Context()), "error", err)
+		writeError(w, http.StatusUnprocessableEntity, "That recording couldn't be decoded or was too short.")
+		return
+	}
+	matches, err := matcher.FindMatchesOpts(r.Context(), decoded, s.store, s.cfg.DSP, matcher.Options{
+		Limit: 5, MinMatchRatio: matcher.SuggestedMinMatchRatio,
+	})
+	if errors.Is(err, matcher.ErrNoQueryHashes) {
+		writeError(w, http.StatusUnprocessableEntity, "The recording contains too little usable audio.")
+		return
+	}
+	if err != nil {
+		s.log.Error("identify failed", "id", RequestID(r.Context()), "error", err)
+		writeError(w, http.StatusInternalServerError, "The engine couldn't analyze that recording.")
+		return
+	}
+
+	out := identifyResponse{Matches: make([]matchDTO, 0, len(matches))}
+	for _, m := range matches {
+		out.Matches = append(out.Matches, toMatchDTO(m))
+	}
+	if len(matches) > 0 {
+		top := matches[0]
+		separation := top.Separation
+		if math.IsInf(separation, 1) {
+			// JSON has no Infinity literal. A very large finite ratio preserves
+			// the meaning for clients without making encoding fail.
+			separation = 1_000_000
+		}
+		out.Confidence = confidenceDTO{
+			MatchRatio: top.MatchRatio, Separation: separation,
+			Aligned: top.AlignedHashes, TotalHashes: top.QueryHashes,
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+type songDTO struct {
+	ID           uint32  `json:"id"`
+	Title        string  `json:"title"`
+	Artist       string  `json:"artist"`
+	YouTubeID    string  `json:"youtubeId"`
+	Duration     float64 `json:"duration"`
+	Fingerprints int64   `json:"fingerprints,omitempty"`
+}
+
+func toSongDTO(song models.Song) songDTO {
+	return songDTO{ID: song.ID, Title: song.Title, Artist: song.Artist, YouTubeID: song.YouTubeID, Duration: song.Duration}
+}
+
+func (s *Server) requireStore(w http.ResponseWriter) bool {
+	if s.store != nil {
+		return true
+	}
+	writeError(w, http.StatusServiceUnavailable, "The recognition index is not ready.")
+	return false
+}
+
+func (s *Server) handleListSongs(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStore(w) {
+		return
+	}
+	limit, err := positiveQueryInt(r, "limit", 50, 200)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	offset, err := positiveQueryInt(r, "offset", 0, 1_000_000)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	songs, err := s.store.ListSongs(r.Context(), limit, offset)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Couldn't read the song index.")
+		return
+	}
+	out := make([]songDTO, 0, len(songs))
+	for _, song := range songs {
+		out = append(out, toSongDTO(song))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"songs": out, "limit": limit, "offset": offset})
+}
+
+func (s *Server) handleGetSong(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStore(w) {
+		return
+	}
+	id, ok := pathSongID(w, r)
+	if !ok {
+		return
+	}
+	song, err := s.store.GetSong(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "That song is not in the index.")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Couldn't read that song.")
+		return
+	}
+	out := toSongDTO(song)
+	out.Fingerprints, _ = s.store.CountFingerprints(r.Context(), id)
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleDeleteSong(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStore(w) {
+		return
+	}
+	id, ok := pathSongID(w, r)
+	if !ok {
+		return
+	}
+	err := s.store.DeleteSong(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "That song is not in the index.")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Couldn't remove that song.")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func pathSongID(w http.ResponseWriter, r *http.Request) (uint32, bool) {
+	n, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
+	if err != nil || n == 0 {
+		writeError(w, http.StatusBadRequest, "The song ID must be a positive integer.")
+		return 0, false
+	}
+	return uint32(n), true
+}
+
+func positiveQueryInt(r *http.Request, name string, fallback, max int) (int, error) {
+	raw := r.URL.Query().Get(name)
+	if raw == "" {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 || n > max {
+		return 0, fmt.Errorf("%s must be between 0 and %d", name, max)
+	}
+	return n, nil
 }
 
 func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
