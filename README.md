@@ -43,7 +43,7 @@ rather than presented as shipped features.
 | Matching and ranking | Implemented | Inverted lookup, offset histogram, confidence scoring |
 | Ingestion | Implemented | Local ingestion, metadata parsing, progress reporting |
 | Retrieval/download | Implemented | Source resolution, yt-dlp bridge, verification, cache |
-| HTTP API | In progress | Server, middleware, health/readiness/stats and scaffolding |
+| HTTP API | Implemented core | Identify, song listing/detail/delete, stats and probes |
 | WebSocket path | In progress | Typed browser protocol and reconnect/queue behavior |
 | Web client | Implemented shell | React 19, TypeScript, spectrum, matches, history, downloads |
 | Evaluation harness | Planned | `cmd/evaluate` is currently a placeholder |
@@ -131,6 +131,14 @@ Development:
 ./start.sh fmt
 ./start.sh logs -f
 ```
+
+## Deployment
+
+The current recommended shape is a static Render site for the React client plus
+one Docker web service with a persistent `/data` disk for SQLite and downloads.
+The root [render.yaml](render.yaml) defines both resources. See
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for provisioning, secrets, index
+population, backups, and operational limits.
 
 ## API surface
 
