@@ -11,7 +11,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GO_VERSION: "1.22"
+  # Keep CI aligned with backend-engine/go.mod and the Docker builder.
+  GO_VERSION: "1.25"
 
 jobs:
   test:
@@ -80,10 +81,14 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: backend-engine/go.sum
-      - uses: golangci/golangci-lint-action@v6
+      - uses: golangci/golangci-lint-action@v7
         with:
-          version: v1.59
+          # v2.4 is the first golangci-lint release with Go 1.25 support.
+          version: v2.4.0
           working-directory: backend-engine
+          # The repository predates CI linting and has a documented backlog;
+          # keep new pull requests clean without blocking on unrelated debt.
+          only-new-issues: true
 
   image:
     name: docker build

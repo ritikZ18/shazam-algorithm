@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/config"
+	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/store"
 )
 
 // StatsSource reports index statistics.
@@ -49,6 +50,7 @@ type Server struct {
 	cfg   config.Config
 	log   *slog.Logger
 	stats StatsSource
+	store store.Storage
 	http  *http.Server
 }
 
@@ -58,6 +60,11 @@ type Option func(*Server)
 // WithStats supplies the index statistics source. Phase 5 passes the store.
 func WithStats(s StatsSource) Option {
 	return func(srv *Server) { srv.stats = s }
+}
+
+// WithStore enables the index-backed API routes.
+func WithStore(st store.Storage) Option {
+	return func(srv *Server) { srv.store = st }
 }
 
 // WithLogger replaces the default logger.
@@ -102,6 +109,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /readyz", s.handleReady)
 
 	mux.HandleFunc("GET /api/v1/stats", s.handleStats)
+	mux.HandleFunc("POST /api/v1/identify", s.handleIdentify)
+	mux.HandleFunc("GET /api/v1/songs", s.handleListSongs)
+	mux.HandleFunc("GET /api/v1/songs/{id}", s.handleGetSong)
+	mux.HandleFunc("DELETE /api/v1/songs/{id}", s.handleDeleteSong)
 
 	// Anything unrouted gets JSON too. A browser calling a mistyped path should
 	// not get Go's plain-text 404, which the frontend cannot parse and would

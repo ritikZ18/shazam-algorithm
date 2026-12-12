@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/config"
+	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/store/memory"
 )
 
 const deployedOrigin = "https://shazam-algorithm.onrender.com"
@@ -108,6 +110,57 @@ func TestStatsShape(t *testing.T) {
 	if raw["engineVersion"] == "" {
 		t.Error("engineVersion is empty")
 	}
+}
+
+func TestSongRoutes(t *testing.T) {
+	cfg := config.Default()
+	st := memory.New()
+	t.Cleanup(func() { _ = st.Close() })
+	id, err := st.RegisterSong(context.Background(), "Test Track", "Test Artist", "abc123")
+	if err != nil {
+		t.Fatalf("RegisterSong: %v", err)
+	}
+	srv, err := New(cfg, WithStore(st))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	h := srv.Handler()
+
+	t.Run("list", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/songs", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d, want 200: %s", rec.Code, rec.Body.String())
+		}
+		var body struct {
+			Songs []songDTO `json:"songs"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if len(body.Songs) != 1 || body.Songs[0].Title != "Test Track" {
+			t.Fatalf("songs = %+v", body.Songs)
+		}
+	})
+
+	t.Run("detail and delete", func(t *testing.T) {
+		path := fmt.Sprintf("/api/v1/songs/%d", id)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET status %d: %s", rec.Code, rec.Body.String())
+		}
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, path, nil))
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("DELETE status %d: %s", rec.Code, rec.Body.String())
+		}
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("GET after delete status %d, want 404", rec.Code)
+		}
+	})
 }
 
 // TestCORSAllowsDeployedOrigin is the one that decides whether the hosted
