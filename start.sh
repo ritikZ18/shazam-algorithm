@@ -51,7 +51,10 @@ require_docker() {
     || die "the docker daemon is not reachable — is Docker Desktop running?"
 }
 
-compose() { docker compose -f "$COMPOSE_FILE" "$@"; }
+compose() {
+  ENGINE_UID="$(id -u)" ENGINE_GID="$(id -g)" \
+    docker compose -f "$COMPOSE_FILE" "$@"
+}
 
 # Run a Go command against backend-engine, containerised unless --local was given.
 go_run() {
@@ -459,7 +462,38 @@ cmd_engine() {
   [[ $# -gt 0 ]] || die "usage: ./start.sh engine <subcommand> [args...]"
   require_docker
   ensure_data_dirs
-  compose run --rm engine "$@"
+
+  local subcommand="$1"
+  shift
+
+  # Relative index paths are resolved from the repository root on the host,
+  # then mounted read-only. Absolute paths remain container paths for callers
+  # that use existing mounts such as /testdata.
+  if [[ "$subcommand" == "index" ]]; then
+    local index_path="" previous_arg="" index_arg=-1
+    local -a engine_args=("$@")
+    local i
+    for i in "${!engine_args[@]}"; do
+      if [[ "${engine_args[$i]}" != -* && "$previous_arg" != "-workers" ]]; then
+        index_arg="$i"
+      fi
+      previous_arg="${engine_args[$i]}"
+    done
+    if [[ "$index_arg" -ge 0 ]]; then
+      index_path="${engine_args[$index_arg]}"
+    fi
+    if [[ -n "$index_path" && "$index_path" != /* ]]; then
+      local host_path
+      host_path="$(cd "$REPO_ROOT/$index_path" 2>/dev/null && pwd -P)" \
+        || die "index directory not found from repository root: $index_path"
+      engine_args[$index_arg]="/reference-audio"
+      compose run --rm --volume "$host_path:/reference-audio:ro" engine \
+        index "${engine_args[@]}"
+      return
+    fi
+  fi
+
+  compose run --rm engine "$subcommand" "$@"
 }
 
 cmd_test() {
@@ -614,8 +648,8 @@ ${C_BLD}Remote access${C_OFF}  ${C_DIM}(read docs/DEPLOYMENT.md first — the UR
   --tunnel --stop           Stop the tunnel
   --logs-tunnel [-f]        Tunnel logs
 
-${C_BLD}Engine${C_OFF}  ${C_DIM}(paths are container paths: /data, /testdata)${C_OFF}
-  --index <dir>             Fingerprint a directory of audio into the index
+${C_BLD}Engine${C_OFF}  ${C_DIM}(relative --index paths are repo-relative; other absolute paths are container paths)${C_OFF}
+  --index <dir>             Index reference audio into the fingerprint database
   --find <file>             Identify a recording
   --fetch <song-id>         Download the original recording of a matched song
   --stats                   Index statistics
@@ -640,7 +674,7 @@ ${C_BLD}Environment${C_OFF}
 ${C_BLD}Examples${C_OFF}
   ${C_DIM}./start.sh${C_OFF}                          ${C_DIM}# the usual one${C_OFF}
   ${C_DIM}./start.sh --doctor${C_OFF}
-  ${C_DIM}./start.sh --index /testdata/audio${C_OFF}
+  ${C_DIM}./start.sh --index ./demo-audio${C_OFF}
   ${C_DIM}./start.sh --find /testdata/audio/sample.wav${C_OFF}
   ${C_DIM}./start.sh --fetch 42 -format mp3${C_OFF}
   ${C_DIM}./start.sh --local --test --race${C_OFF}

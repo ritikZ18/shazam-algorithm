@@ -7,6 +7,9 @@ services:
       dockerfile: Dockerfile
     image: shazam-engine:dev
     container_name: shazam-engine
+    # Bind-mounted data is owned by the host user; match it so SQLite can write
+    # without making the data directory world-writable.
+    user: "${ENGINE_UID:-10001}:${ENGINE_GID:-10001}"
     ports:
       - "${ENGINE_PORT:-5000}:5000"
     volumes:
