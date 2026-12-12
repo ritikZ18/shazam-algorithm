@@ -35,6 +35,7 @@ import (
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/fingerprint"
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/ingest"
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/matcher"
+	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/models"
 	"github.com/ritikZ18/shazam-algorithm/backend-engine/internal/store/sqlite"
 )
 
@@ -303,11 +304,31 @@ func runServe(ctx context.Context, args []string) error {
 		logger.Warn("ffmpeg unavailable — only WAV input will decode", "error", err)
 	}
 
-	srv, err := api.New(cfg, api.WithLogger(logger))
+	st, err := openStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	srv, err := api.New(cfg, api.WithLogger(logger), api.WithStore(st), api.WithStats(statsAdapter{st}))
 	if err != nil {
 		return err
 	}
 	return srv.Run(ctx)
+}
+
+type statsAdapter struct {
+	store interface {
+		Stats(context.Context) (models.Stats, error)
+	}
+}
+
+func (a statsAdapter) Stats(ctx context.Context) (api.Stats, error) {
+	got, err := a.store.Stats(ctx)
+	if err != nil {
+		return api.Stats{}, err
+	}
+	return api.Stats{Songs: got.Songs, Fingerprints: got.Fingerprints}, nil
 }
 
 // openStore connects to the index with the current DSP settings.
