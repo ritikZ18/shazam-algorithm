@@ -1,374 +1,198 @@
-# shazam-algorithm
+# SignalIndex
 
-An audio fingerprinting and song recognition engine written in Go — a from-scratch
-implementation of the algorithm described in Avery Wang's 2003 paper
-*"An Industrial-Strength Audio Search Algorithm"* (the paper behind Shazam).
+**A noise-resilient acoustic fingerprinting and temporal retrieval engine, built from first principles in Go.**
 
-Record a few seconds of a song from a noisy room, and the engine tells you what it is,
-which recording it came from, and the exact timestamp within the track.
+SignalIndex converts a short microphone recording or audio file into sparse
+spectral landmarks, retrieves candidates through an inverted fingerprint index,
+and verifies them with time-offset alignment. It joins DSP kernels, compact data
+structures, persistence, APIs, deployment, and a React client in one repository.
 
-> **Status:** Design phase. No code yet — see [docs/PLAN.md](docs/PLAN.md) for the
-> full phase-by-phase implementation plan.
+[Architecture](docs/ARCHITECTURE.md) · [Algorithm](docs/ALGORITHM.md) ·
+[Evaluation](docs/EVALUATION.md) · [Implementation plan](docs/PLAN.md)
 
----
+![Go](https://img.shields.io/badge/Go-1.22-00ADD8?logo=go&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111827)
+![Docker](https://img.shields.io/badge/runtime-Docker-2496ED?logo=docker&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-22c55e)
 
-## Table of contents
+![SignalIndex recognition pipeline](docs/assets/recognition-pipeline.svg)
 
-- [What this is](#what-this-is)
-- [How it works](#how-it-works)
-  - [1. Decode and condition the audio](#1-decode-and-condition-the-audio)
-  - [2. Spectrogram (STFT)](#2-spectrogram-stft)
-  - [3. Constellation map (peak picking)](#3-constellation-map-peak-picking)
-  - [4. Combinatorial hashing](#4-combinatorial-hashing)
-  - [5. Matching by histogram alignment](#5-matching-by-histogram-alignment)
-- [Why this design works](#why-this-design-works)
-- [Reference parameters](#reference-parameters)
-- [Planned architecture](#planned-architecture)
-- [Planned CLI](#planned-cli)
-- [Planned HTTP API](#planned-http-api)
-- [Getting started](#getting-started)
-- [Roadmap](#roadmap)
-- [Prior art and credits](#prior-art-and-credits)
-- [License](#license)
+## Why this is more than a recognition demo
 
----
+- Hand-written radix-2 Cooley–Tukey FFT and configurable STFT
+- Sparse constellation maps from locally dominant spectral peaks
+- Translation-invariant 32-bit anchor/target landmark hashes
+- Inverted-index retrieval instead of catalogue-wide waveform comparison
+- Temporal-consistency scoring and explicit false-positive rejection floors
+- SQLite persistence behind a replaceable storage interface
+- HTTP/WebSocket infrastructure and a React/TypeScript microphone client
+- Race-tested CI, WAV-parser fuzzing, linting, and container validation
 
-## What this is
+## Implementation status
 
-A complete, self-contained music identification stack:
+The project is actively implemented. Roadmap items are identified explicitly
+rather than presented as shipped features.
 
-| Layer | What it does |
-| --- | --- |
-| **DSP core** | Hand-rolled FFT, windowing, low-pass filtering, decimation, STFT |
-| **Fingerprinter** | Spectral peak picking → constellation map → combinatorial hashes |
-| **Index** | Inverted index from 32-bit hash → (song ID, anchor timestamp) |
-| **Matcher** | Time-offset histogram alignment with confidence scoring |
-| **Ingestion** | Bulk-index local audio; enrich metadata from Spotify/MusicBrainz |
-| **Downloader** | Resolve a matched song to its source and fetch the original via `yt-dlp` |
-| **API** | HTTP + WebSocket server for one-shot and streaming recognition |
-| **Client** | Browser UI with mic capture (WASM fingerprinting on-device) — later phase |
-
-Non-goals: this is **not** a cover-song detector, a melody/humming search
-(query-by-humming is a different problem), or a music recommender. It matches
-*specific recordings*. A live version of a track will not match the studio version.
-
-## How it works
-
-The whole system is one idea repeated: **turn audio into a small set of
-noise-immune landmarks, then look for landmarks that line up in time.**
-
-```
- ┌──────────┐    ┌────────────┐    ┌─────────────┐    ┌───────────┐    ┌──────────┐
- │  audio   │───▶│ spectrogram│───▶│ constellation│──▶│  hashes   │───▶│  index   │
- │ (any fmt)│    │   (STFT)   │    │  (peaks)     │   │ (32-bit)  │    │ (hash→…) │
- └──────────┘    └────────────┘    └─────────────┘    └───────────┘    └──────────┘
-                                                                            │
- ┌──────────┐    ┌────────────┐    ┌─────────────┐    ┌───────────┐         │
- │ 5s query │───▶│ …same path…│───▶│  candidate  │◀──│  lookup   │◀────────┘
- │  (mic)   │    │            │    │  scoring    │   │           │
- └──────────┘    └────────────┘    └─────────────┘    └───────────┘
-                                          │
-                                          ▼
-                            ┌──────────────────────────┐
-                            │ ranked matches + offset  │
-                            │ "Track X @ 1:23, 94/100" │
-                            └──────────────────────────┘
-```
-
-### 1. Decode and condition the audio
-
-Any input format (MP3, M4A, FLAC, OGG, WebM from a browser mic) is normalised to a
-common shape before it ever touches the DSP code:
-
-- **Mono** — mixed down from stereo. Phase differences between channels are noise here.
-- **Low-passed at 5 kHz** — a first-order IIR filter. This is the anti-aliasing step for
-  the decimation that follows, and it also discards a band that contributes little to
-  recognition but a lot to compute cost.
-- **Decimated 4×** — 44.1 kHz → ~11.025 kHz. By Nyquist, ~11 kHz preserves everything
-  below 5.5 kHz, which is where the perceptually dominant energy of most music lives.
-  This makes the FFT 4× cheaper and the fingerprints 4× smaller.
-- **Float64 samples in [-1, 1]** — one canonical in-memory representation.
-
-### 2. Spectrogram (STFT)
-
-The signal is chopped into overlapping frames of 1024 samples advancing by 512
-(50% overlap), each multiplied by a **Hann window** to suppress spectral leakage from
-the hard frame boundaries, then transformed with a radix-2 **Cooley–Tukey FFT**.
-
-The result is a 2-D magnitude matrix: time on one axis, frequency on the other.
-
-At 11.025 kHz with a 1024-point window:
-
-- frequency resolution ≈ **10.8 Hz** per bin (513 usable bins)
-- frame rate ≈ **21.5 frames/sec**, i.e. one column every **~46 ms**
-
-That is the fundamental time/frequency trade-off of this design. Bigger windows buy
-frequency precision at the cost of temporal precision; these values are the sweet spot
-the reference implementations converged on.
-
-### 3. Constellation map (peak picking)
-
-A spectrogram is still far too much data, and most of it is not robust — background
-noise, codec artefacts, and room reverb all reshape the low-energy parts.
-
-What *does* survive is **local maxima**: if a frequency is the loudest thing in its
-neighbourhood, it usually stays the loudest thing even after the signal has been
-played through a phone speaker, bounced off a wall, and recorded through a laptop mic.
-
-So each frame is split into logarithmically-spaced frequency bands (narrow at the
-bottom, wide at the top — matching how human pitch perception works), the strongest
-bin in each band is taken, and only those above the frame's mean peak magnitude are
-kept.
-
-The output is a sparse scatter of `(time, frequency)` points — the **constellation
-map**. It looks like a star field, and it is the actual "fingerprint" of the audio.
-It is also roughly 0.1% the size of the spectrogram.
-
-### 4. Combinatorial hashing
-
-A single peak is not distinctive — thousands of songs contain a 440 Hz peak. A *pair*
-of peaks separated by a specific time gap is far rarer.
-
-So each peak is treated as an **anchor**, and paired with the next few peaks that
-follow it (the **target zone**, fanout of 5). Each anchor→target pair is packed into a
-single **32-bit address**:
-
-```
- bit  31                23                14                       0
-      ┌─────────────────┬─────────────────┬────────────────────────┐
-      │ anchor freq  9b │ target freq  9b │   Δtime (ms)      14b  │
-      └─────────────────┴─────────────────┴────────────────────────┘
-
- address = (anchorFreq << 23) | (targetFreq << 14) | deltaMs
-```
-
-Stored alongside it is the **couple** — the anchor's absolute time in the track and the
-song ID:
-
-```go
-type Couple struct {
-    AnchorTimeMs uint32
-    SongID       uint32
-}
-```
-
-Crucially, the address contains only *relative* time (Δ between the two peaks), never
-absolute time. That is what makes a fingerprint from the middle of a song match the
-same fingerprint in the indexed track — the hash is **translation-invariant**.
-
-Fanout is the central tuning knob: it multiplies both the index size and the
-probability that *some* pair survives noise. Fanout 5 means one peak generates five
-hashes, so losing a peak degrades the match rather than breaking it.
-
-### 5. Matching by histogram alignment
-
-Query lookup is a hash-table hit, but raw hash collisions are meaningless on their own —
-across a large catalogue, plenty of wrong songs will share individual hashes by chance.
-
-The trick is that a *correct* match doesn't just share hashes, it shares them at a
-**consistent time offset**. If the query is a 5-second clip starting at 1:23 into the
-track, then *every* genuine hash match satisfies:
-
-```
-offset = dbAnchorTime − queryAnchorTime ≈ 83000 ms   (constant)
-```
-
-Wrong songs produce hash matches too, but their offsets are scattered uniformly.
-
-So for each candidate song, all matching pairs are projected onto their offset,
-binned into 100 ms buckets (absorbing jitter from frame quantisation), and the
-**tallest bucket wins**. Its height is the score; its position is the timestamp within
-the track.
-
-This turns a fuzzy similarity problem into **peak detection in a 1-D histogram** —
-extremely cheap, and it produces a sharp spike for a true match against a flat floor
-for false ones. That gap is what makes confidence thresholding reliable.
-
-## Why this design works
-
-| Property | Where it comes from |
-| --- | --- |
-| **Noise robustness** | Peaks are local maxima; noise raises the floor but rarely dethrones a peak |
-| **Translation invariance** | Hashes encode Δtime, not absolute time — any clip matches any position |
-| **Sub-linear search** | Hash lookup, not comparison against every song |
-| **Sharp confidence signal** | Histogram spike vs. flat floor separates true and false matches cleanly |
-| **Compact index** | ~O(few thousand) hashes per song, 8 bytes of payload each |
-
-## Reference parameters
-
-Starting values, mirroring the reference implementation. All become tunable config in
-Phase 9 and get swept against the evaluation harness.
-
-| Parameter | Value | Notes |
+| Area | Status | Evidence |
 | --- | --- | --- |
-| Working sample rate | 11025 Hz | after 4× decimation from 44.1 kHz |
-| Low-pass cutoff | 5000 Hz | first-order IIR, anti-aliasing |
-| Decimation ratio | 4 | |
-| Window size (FFT) | 1024 | radix-2 |
-| Hop size | 512 | 50% overlap |
-| Window function | Hann | |
-| Frequency resolution | ~10.8 Hz | 11025 / 1024 |
-| Frame duration | ~46.4 ms | 512 / 11025 |
-| Peak bands | 6, logarithmic | bins `[0,10) [10,20) [20,40) [40,80) [80,160) [160,512)` |
-| Target zone / fanout | 5 | targets per anchor |
-| Address width | 32 bits | 9 + 9 + 14 |
-| Max Δtime | 16383 ms | 14 bits |
-| Offset bucket | 100 ms | scoring histogram |
-| Results returned | top 20 | ranked by score |
+| Audio decode and normalization | Implemented | WAV parser plus FFmpeg-backed decode |
+| DSP core | Implemented | Filtering, decimation, Hann window, FFT, STFT, PNG renderer |
+| Constellation map | Implemented | Log-spaced bands, peak extraction, overlay renderer |
+| Landmark hashing | Implemented | Configurable fan-out and packed 32-bit addresses |
+| Storage | Implemented | SQLite, migrations, in-memory test double |
+| Matching and ranking | Implemented | Inverted lookup, offset histogram, confidence scoring |
+| Ingestion | Implemented | Local ingestion, metadata parsing, progress reporting |
+| Retrieval/download | Implemented | Source resolution, yt-dlp bridge, verification, cache |
+| HTTP API | In progress | Server, middleware, health/readiness/stats and scaffolding |
+| WebSocket path | In progress | Typed browser protocol and reconnect/queue behavior |
+| Web client | Implemented shell | React 19, TypeScript, spectrum, matches, history, downloads |
+| Evaluation harness | Planned | `cmd/evaluate` is currently a placeholder |
+| Postgres/WASM scale path | Planned | Deferred until a measured baseline exists |
 
-## Planned architecture
+## Recognition pipeline
 
-```
-shazam-algorithm/
-├── start.sh                    # single entrypoint — see ./start.sh help
-├── docker-compose.yml
-│
-├── backend-engine/             # Go module: recognition engine + API
-│   ├── Dockerfile              #   multi-stage; bakes in ffmpeg + yt-dlp
-│   ├── cmd/
-│   │   ├── engine/             #   index, find, fetch, serve, stats, erase
-│   │   └── evaluate/           #   accuracy + benchmark harness
-│   ├── internal/
-│   │   ├── models/             #   shared domain types
-│   │   ├── config/             #   env config + tunable DSP params
-│   │   ├── audio/              #   decode → mono float64 PCM
-│   │   ├── dsp/                #   FFT, windows, filters, decimation, STFT
-│   │   ├── fingerprint/        #   peaks, bands, combinatorial hashing
-│   │   ├── matcher/            #   retrieval, offset histogram, scoring
-│   │   ├── store/              #   Storage interface
-│   │   │   ├── sqlite/         #     embedded default
-│   │   │   └── memory/         #     fast test double
-│   │   ├── ingest/             #   build the index
-│   │   ├── metadata/           #   Spotify / MusicBrainz enrichment
-│   │   ├── downloader/         #   deliver the original track to the user
-│   │   │   ├── resolve/        #     match → best source recording
-│   │   │   ├── ytdlp/          #     yt-dlp process bridge
-│   │   │   └── cache/          #     content-addressed download cache
-│   │   └── api/                #   HTTP handlers + WebSocket streaming
-│   ├── migrations/
-│   └── testdata/               #   sine sweeps, clips, noise profiles
-│
-├── frontend/                   # browser client (Phase 11)
-├── wasm/                       # browser-side fingerprinting (Phase 11)
-├── deploy/                     # deployment manifests
-├── data/                       # gitignored: index.db + downloads/
-└── docs/
-    ├── PLAN.md                 # ← the full implementation plan
-    └── ALGORITHM.md            # deep-dive math notes
+```mermaid
+flowchart LR
+    A["Mic / audio file"] --> B["Decode + normalize"]
+    B --> C["Hann-windowed STFT"]
+    C --> D["Constellation peaks"]
+    D --> E["32-bit landmark hashes"]
+    E --> F["Inverted index lookup"]
+    F --> G["Offset histogram"]
+    G --> H["Track + confidence + timestamp"]
 ```
 
-The engine is one Go module and one container. The downloader sits inside it
-rather than beside it as a separate service: it consumes the matcher's output to
-resolve the right source recording, so splitting it out would mean serialising
-domain types across a process boundary for no benefit at this scale.
+Wrong recordings can share isolated hashes, but their time offsets are scattered.
+A genuine match produces many votes at one consistent offset.
 
-## Planned CLI
+![Temporal alignment](docs/assets/offset-alignment.svg)
 
-Everything goes through `./start.sh`. It wraps Docker Compose so there is one
-command to learn and no host toolchain to install beyond Docker itself.
+## System architecture
+
+```mermaid
+flowchart LR
+    UI["React client\nMic + file"] -->|"HTTP / WebSocket"| API["Go API\nAuth + CORS + limits"]
+    CLI["CLI\nindex / find / fetch"] --> ENG["Recognition engine"]
+    API --> ENG
+    ENG --> DSP["DSP + fingerprinting"]
+    ENG --> IDX["Storage interface\nSQLite / memory"]
+    ENG --> DL["Resolver + cache\nyt-dlp"]
+```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for component boundaries,
+request flows, deployment topology, and design decisions.
+
+## The fingerprint
+
+Each spectral peak becomes an anchor and is paired with nearby target peaks:
+
+```text
+31                23                14                       0
+┌─────────────────┬─────────────────┬────────────────────────┐
+│ anchor freq  9b │ target freq  9b │   delta time      14b │
+└─────────────────┴─────────────────┴────────────────────────┘
+```
+
+Only relative time is part of the hash. Absolute anchor time is stored in the
+posting, so a clip from the middle reproduces the same hashes and reveals its
+position through offset voting.
+
+![Landmark hashing](docs/assets/landmark-hashing.svg)
+
+Read [docs/ALGORITHM.md](docs/ALGORITHM.md) for the derivation, invariants,
+parameter trade-offs, and known limitations.
+
+## Quick start
+
+Docker Compose is the supported runtime. It supplies Go, SQLite, FFmpeg, and
+`yt-dlp`; the host needs Docker 24+ with Compose v2.
 
 ```bash
-./start.sh doctor                  # check host dependencies
-./start.sh dev                     # build, start, follow logs
-./start.sh restart                 # rebuild and recreate after a code change
-./start.sh logs -f
-./start.sh stop
-
-# Engine operations (paths are container paths)
-./start.sh index /testdata/audio           # fingerprint a directory
-./start.sh find  /testdata/audio/clip.wav  # identify a recording
-./start.sh fetch 42 -format mp3            # download the original of song 42
-./start.sh stats
-./start.sh erase all
-
-# Development
-./start.sh test --race
-./start.sh lint
-./start.sh fmt
-./start.sh --local test            # use a host Go toolchain instead of Docker
-```
-
-Run `./start.sh help` for the full command list.
-
-## Planned HTTP API
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `POST` | `/api/v1/identify` | Upload audio, get ranked matches |
-| `GET` | `/api/v1/songs` | List indexed songs (paginated) |
-| `GET` | `/api/v1/songs/{id}` | Song detail + fingerprint count |
-| `DELETE` | `/api/v1/songs/{id}` | Remove song and its fingerprints |
-| `POST` | `/api/v1/ingest` | Queue a song for indexing |
-| `POST` | `/api/v1/songs/{id}/download` | Fetch the original recording; returns a job ID |
-| `GET` | `/api/v1/downloads/{job}` | Download job status and progress |
-| `GET` | `/api/v1/downloads/{job}/file` | Stream the finished audio to the user |
-| `GET` | `/api/v1/stats` | Index statistics |
-| `GET` | `/healthz` `/readyz` | Probes |
-| `WS` | `/ws/identify` | Streaming recognition from live mic |
-
-## Getting started
-
-> The scaffolding is in place; the engine itself is not implemented yet. This
-> documents the intended workflow.
-
-**Prerequisites — Docker only.**
-
-`ffmpeg`, `yt-dlp`, SQLite and the Go toolchain are all baked into the engine
-image, so there is nothing else to install. On Windows that means Docker Desktop
-with WSL integration enabled for your Ubuntu distro.
-
-| Tool | Version | Required? |
-| --- | --- | --- |
-| Docker + Compose v2 | 24+ | **yes** |
-| Go | 1.22+ | only for `--local` runs |
-| Node.js | 20+ | only for the frontend, Phase 11 |
-
-```bash
-git clone git@github.com:ritikZ18/shazam-algorithm.git
+git clone https://github.com/ritikZ18/shazam-algorithm.git
 cd shazam-algorithm
-
-./start.sh doctor            # verify Docker is present and running
-cp .env.example .env         # optional: Spotify credentials for metadata
-./start.sh dev               # build the image and start the engine
+./start.sh doctor
+cp .env.example .env
+./start.sh dev
 ```
 
-Then, in another shell:
+In another terminal:
 
 ```bash
 ./start.sh index /testdata/audio
-./start.sh find  /testdata/audio/clip.wav
+./start.sh find /testdata/audio/clip.wav
+./start.sh stats
 ```
 
-## Roadmap
+Development:
 
-Detailed breakdown in [docs/PLAN.md](docs/PLAN.md).
+```bash
+./start.sh test --race
+./start.sh lint
+./start.sh fmt
+./start.sh logs -f
+```
 
-| Phase | Title | Outcome |
+## API surface
+
+| Method | Path | Purpose |
 | --- | --- | --- |
-| 0 | Foundations | Repo skeleton, Docker image, `start.sh`, CI |
-| 1 | Audio I/O | Decode anything → mono float64 PCM |
-| 2 | DSP core | FFT, windowing, filtering, spectrogram + PNG debug output |
-| 3 | Constellation map | Peak extraction, overlay visualisation |
-| 4 | Fingerprinting | Combinatorial hashing, bit-packed addresses |
-| 5 | Storage | Storage interface, SQLite implementation |
-| 6 | Matching | Offset histogram scoring — **first end-to-end match** |
-| 7 | Ingestion & delivery | Bulk indexing, metadata enrichment, yt-dlp download of the original track |
-| 8 | API | HTTP + WebSocket server |
-| 9 | Evaluation | Accuracy harness, noise robustness, parameter sweeps |
-| 10 | Scale | Postgres backend, concurrency, profiling, Docker |
-| 11 | Client | Web UI, mic capture, WASM fingerprinting |
+| `POST` | `/api/v1/identify` | Upload audio and return ranked candidates |
+| `GET` | `/api/v1/songs` | List indexed songs |
+| `GET` | `/api/v1/songs/{id}` | Read song and fingerprint metadata |
+| `DELETE` | `/api/v1/songs/{id}` | Remove song and fingerprint postings |
+| `POST` | `/api/v1/ingest` | Queue a recording for indexing |
+| `POST` | `/api/v1/songs/{id}/download` | Start source retrieval |
+| `GET` | `/api/v1/downloads/{job}` | Read download progress |
+| `GET` | `/healthz`, `/readyz` | Liveness and readiness |
+| `WS` | `/ws/identify` | Stream microphone frames |
 
-## Prior art and credits
+Routes marked in progress are not a stable public API yet.
 
-- **Avery Li-Chun Wang**, *"An Industrial-Strength Audio Search Algorithm"*,
-  ISMIR 2003 — the original paper.
-- **[cgzirim/seek-tune](https://github.com/cgzirim/seek-tune)** — the Go implementation
-  this project takes structural and parameter inspiration from.
-- **["I Recreated Shazam's Algorithm from Scratch"](https://youtu.be/a0CVCcb0RJM)** —
-  walkthrough video by the seek-tune author.
-- **dpwe/audfprint**, **worldveil/dejavu** — well-documented Python implementations
-  useful for cross-checking behaviour.
+## Evaluation contract
+
+The Go tests exercise clips, synthetic distractors, noise, unknown audio,
+deterministic ordering, timestamps, and latency. They are regression gates—not a
+published real-world benchmark.
+
+No accuracy percentage is claimed until `cmd/evaluate` generates a versioned
+report. The planned report covers top-1 accuracy by clip length/SNR, unknown-query
+rejection, timestamp error, p50/p95 latency, index density, storage efficiency,
+and parameter sweeps. See [docs/EVALUATION.md](docs/EVALUATION.md).
+
+## Repository map
+
+```text
+backend-engine/
+├── cmd/engine/             CLI and server entrypoint
+├── cmd/evaluate/           planned benchmark harness
+└── internal/
+    ├── audio/              decode and canonical PCM
+    ├── dsp/                FFT, windows, filters, STFT
+    ├── fingerprint/        peaks, pairing, packed hashes
+    ├── matcher/            lookup, alignment, confidence
+    ├── store/              SQLite and memory backends
+    ├── ingest/             indexing and metadata
+    ├── downloader/         resolution, verification, cache
+    └── api/                HTTP/WebSocket boundary
+frontend/                   React 19 + TypeScript client
+docs/                       architecture, algorithm, evaluation, deployment
+```
+
+## Scope
+
+SignalIndex identifies a specific recording. It is not a cover-song detector,
+query-by-humming engine, recommender, or semantic audio embedding model.
+
+## Research lineage
+
+- Avery Li-Chun Wang, *An Industrial-Strength Audio Search Algorithm*, ISMIR 2003
+- Dan Ellis, `dpwe/audfprint`
+- `worldveil/dejavu`
+- `cgzirim/seek-tune`
+
+The implementation is original to this repository while using these works to
+cross-check the design and starting parameters.
 
 ## License
 
-TBD.
+Released under the [MIT License](LICENSE).
