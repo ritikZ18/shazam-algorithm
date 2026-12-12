@@ -594,7 +594,7 @@ export default function App() {
         }}
         onDisconnect={() => {
           // Releasing the latch is what sends the app back to the connect
-          // screen; the stored address and key are already gone by this point.
+          // screen; the stored address is already gone by this point.
           stopListening();
           recognition.reset();
           setEverConnected(false);

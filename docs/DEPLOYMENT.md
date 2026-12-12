@@ -30,8 +30,8 @@ inconsistent indexes. Move to Postgres/object storage before adding instances.
 4. Supply the two prompted variables:
    - frontend `VITE_ENGINE_URL=https://<engine-name>.onrender.com`
    - engine `SHAZAM_ALLOWED_ORIGINS=https://<frontend-name>.onrender.com`
-5. Keep the generated `SHAZAM_ACCESS_KEY`. Enter that key in the frontend's
-   engine settings; never compile it into a `VITE_` variable.
+5. Keep the generated `SHAZAM_ACCESS_KEY` private. It protects destructive
+   administrative routes only; portfolio visitors never enter or receive it.
 6. Confirm:
 
 ```bash
@@ -207,7 +207,7 @@ The intended scheme, with the parameters corrected. Not yet built — it lands w
 the Phase 8 API.
 
 ```
-  master key  ──▶  choose a username  ──▶  issued an access code
+  planned: master key  ──▶  choose a username  ──▶  issued an access code
   (you share)        (once, per person)      (their password, from then on)
 
   returning:   username + access code  ──▶  JWT  ──▶  Authorization: Bearer …

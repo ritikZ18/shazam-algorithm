@@ -112,7 +112,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/identify", s.handleIdentify)
 	mux.HandleFunc("GET /api/v1/songs", s.handleListSongs)
 	mux.HandleFunc("GET /api/v1/songs/{id}", s.handleGetSong)
-	mux.HandleFunc("DELETE /api/v1/songs/{id}", s.handleDeleteSong)
+	// Public visitors can identify and browse. Destructive catalogue operations
+	// stay behind the server-side key and are never exposed by the web client.
+	mux.Handle("DELETE /api/v1/songs/{id}", s.withAuth(http.HandlerFunc(s.handleDeleteSong)))
 
 	// Anything unrouted gets JSON too. A browser calling a mistyped path should
 	// not get Go's plain-text 404, which the frontend cannot parse and would
@@ -122,11 +124,8 @@ func (s *Server) Handler() http.Handler {
 	// Order matters. Recovery outermost so a panic in any later layer still
 	// produces a response; request ID before logging so the log line can carry
 	// it; CORS next so preflights are answered without paying for anything else;
-	// auth innermost, *inside* CORS, because a browser sends no Authorization
-	// header on a preflight and checking one there would reject every OPTIONS
-	// request — surfacing in the frontend as an unexplained network error.
+	// Administrative auth is attached to individual destructive routes above.
 	var h http.Handler = mux
-	h = s.withAuth(h)
 	h = s.withCORS(h)
 	h = s.withLogging(h)
 	h = withRequestID(h)
@@ -150,8 +149,7 @@ func (s *Server) Run(ctx context.Context) error {
 			"auth", s.cfg.Server.AuthEnabled(),
 		)
 		if !s.cfg.Server.AuthEnabled() {
-			s.log.Warn("no access key set — every API endpoint is open to anyone " +
-				"who can reach this address. Set SHAZAM_ACCESS_KEY before tunnelling.")
+			s.log.Warn("no administrative access key set — destructive endpoints are unprotected")
 		}
 		if err := s.http.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errc <- err
