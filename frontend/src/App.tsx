@@ -21,7 +21,11 @@ import { AmbientBackdrop } from './components/AmbientBackdrop';
 import { ToastStack, type ToastMessage } from './components/Toast';
 
 import { useMicrophone } from './hooks/useMicrophone';
-import { useRecognition, MIN_RECOGNITION_SECONDS } from './hooks/useRecognition';
+import {
+  useRecognition,
+  AUTO_SUBMIT_SECONDS,
+  MIN_RECOGNITION_SECONDS,
+} from './hooks/useRecognition';
 import { useEngineStats } from './hooks/useEngineStats';
 import { useDownloadJob } from './hooks/useDownloadJob';
 import { useHistory } from './hooks/useHistory';
@@ -90,13 +94,13 @@ export default function App() {
     else void startListening();
   }, [mic.state, startListening, stopListening]);
 
-  // The mic keeps running after a result arrives, which wastes battery and keeps
-  // the browser's recording indicator lit for no reason. The same applies when
-  // the socket dies: capturing audio nothing is receiving drains the battery and
-  // leaves the recording indicator on with no way to explain it.
+  // Stop capture as soon as the bounded sample is being uploaded. The analyser
+  // and microphone indicator should not remain live during server-side matching.
   useEffect(() => {
     if (
-      (recognition.phase === 'resolved' || recognition.phase === 'error') &&
+      (recognition.phase === 'analyzing' ||
+        recognition.phase === 'resolved' ||
+        recognition.phase === 'error') &&
       mic.state === 'active'
     ) {
       mic.stop();
@@ -241,10 +245,7 @@ export default function App() {
 
   const engineOnline = stats.error === null && stats.stats !== null;
   const indexEmpty = stats.stats?.songs === 0;
-  // Preview counts as listening for everything visual: the analyser is live, so
-  // the spectrogram draws and the orb reacts. Only matching is unavailable.
   const listening = mic.state === 'active';
-  const previewing = recognition.phase === 'preview';
 
   // Nothing but the microphone and the spectrum until an attempt has run.
   //
@@ -287,13 +288,13 @@ export default function App() {
         // "Listening · 0.0s buffered" over a dead connection — the orb claiming
         // to work while the banner said it had stopped. The error wins.
         recognition.phase === 'error'
-        ? 'Connection lost'
-        : recognition.phase === 'preview'
-          ? 'Microphone live · matching not available yet'
+        ? 'Recognition failed'
+        : recognition.phase === 'analyzing'
+          ? 'Analyzing fingerprint…'
           : buffering
-          ? `Listening… ${round(recognition.bufferedSeconds, 1)}s of ${MIN_RECOGNITION_SECONDS}s`
+          ? `Listening… ${round(recognition.bufferedSeconds, 1)}s · minimum ${MIN_RECOGNITION_SECONDS}s`
           : listening
-            ? `Listening · ${round(recognition.bufferedSeconds, 1)}s buffered`
+            ? `Listening · ${round(recognition.bufferedSeconds, 1)}s of ${AUTO_SUBMIT_SECONDS}s`
             : recognition.phase === 'resolved'
               ? 'Identified'
               : 'Tap to identify';
@@ -488,20 +489,20 @@ export default function App() {
                   </Button>
                 }
               />
-            ) : previewing ? (
-              <EmptyState
-                compact
-                icon="wave"
-                title="Microphone is working"
-                body="Watch the spectrum — fuchsia bars are the peaks being detected. Matching needs the engine's streaming endpoint, which lands with Phase 6."
-              />
+            ) : recognition.phase === 'analyzing' ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-1 py-6 text-center">
+                <p className="text-[14px] font-medium text-brand-900">Analyzing fingerprint…</p>
+                <p className="max-w-[38ch] text-[12px] text-brand-600">
+                  Comparing spectral landmarks with the local reference index.
+                </p>
+              </div>
             ) : listening || buffering ? (
               <div className="flex flex-1 flex-col items-center justify-center gap-1 py-6 text-center">
                 <p className="text-[14px] font-medium text-brand-900">Listening…</p>
                 <p className="max-w-[34ch] text-[12px] text-brand-600">
                   {buffering
                     ? `The engine needs ${MIN_RECOGNITION_SECONDS} seconds of audio before it can match.`
-                    : 'Watching for peaks.'}
+                    : `Recording stops automatically at ${AUTO_SUBMIT_SECONDS} seconds, or tap once more to analyze now.`}
                 </p>
               </div>
             ) : (
