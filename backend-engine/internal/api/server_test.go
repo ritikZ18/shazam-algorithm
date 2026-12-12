@@ -132,7 +132,9 @@ func TestSongRoutes(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status %d, want 200: %s", rec.Code, rec.Body.String())
 		}
-		var body struct{ Songs []songDTO `json:"songs"` }
+		var body struct {
+			Songs []songDTO `json:"songs"`
+		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
