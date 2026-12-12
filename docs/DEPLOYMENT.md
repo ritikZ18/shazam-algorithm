@@ -1,4 +1,72 @@
-# Deployment — frontend hosted, engine at home
+# Deployment
+
+## Recommended portfolio deployment: Render
+
+For the current architecture, deploy two resources from the root
+`render.yaml`:
+
+```text
+Render static CDN                 Render web service
+┌────────────────────┐  HTTPS   ┌──────────────────────────┐
+│ React/Vite frontend│─────────▶│ Go engine + FFmpeg       │
+│ signalindex        │   WSS    │ single instance          │
+└────────────────────┘          ├──────────────────────────┤
+                              │ /data persistent disk    │
+                              │ index.db + downloads     │
+                              └──────────────────────────┘
+```
+
+This is deliberately a single engine instance. SQLite and the attached disk are
+local to one service; attempting horizontal scaling would create separate,
+inconsistent indexes. Move to Postgres/object storage before adding instances.
+
+### Deploy
+
+1. Merge the deployment files to the branch you want Render to track.
+2. In Render, choose **New → Blueprint** and select this repository.
+3. Render reads `render.yaml` and proposes:
+   - `signalindex`: a static Vite site
+   - `signalindex-engine`: the Docker engine with a 5 GB disk at `/data`
+4. Supply the two prompted variables:
+   - frontend `VITE_ENGINE_URL=https://<engine-name>.onrender.com`
+   - engine `SHAZAM_ALLOWED_ORIGINS=https://<frontend-name>.onrender.com`
+5. Keep the generated `SHAZAM_ACCESS_KEY`. Enter that key in the frontend's
+   engine settings; never compile it into a `VITE_` variable.
+6. Confirm:
+
+```bash
+curl https://<engine-name>.onrender.com/healthz
+curl https://<engine-name>.onrender.com/readyz
+```
+
+The engine image follows the platform-provided `PORT`, while local Docker
+continues to use 5000.
+
+### Populate the index
+
+The persistent disk starts empty. Upload a licensed test corpus to
+`/data/corpus` using Render's SSH/SCP access, then open the service Shell:
+
+```bash
+engine index /data/corpus
+engine stats -songs
+```
+
+The resulting `/data/index.db` survives deploys and restarts. Keep the source
+corpus only if you need to rebuild the index; otherwise remove it after verifying
+the database and retaining an external backup.
+
+### Operational limits
+
+- A Render persistent disk requires a paid service.
+- The disk allows only one service instance and prevents zero-downtime deploys.
+- WebSockets reconnect during deploys because the old instance shuts down.
+- The current `/api/v1/identify` route is suitable for demos; ingestion should
+  remain an operator action until job limits and authorization are implemented.
+- Back up `/data/index.db`; provider snapshots are not a substitute for a tested
+  application-level restore.
+
+## Alternative: frontend hosted, engine at home
 
 The engine needs CPU, disk, ffmpeg and yt-dlp. Hosting that costs money. The
 frontend is a pile of static files that any CDN serves free.
