@@ -193,6 +193,14 @@ query-by-humming engine, recommender, or semantic audio embedding model.
 The implementation is original to this repository while using these works to
 cross-check the design and starting parameters.
 
+## Contributing
+
+Use it, modify it, build on it, or learn from it. If you find the project useful
+and have an improvement that fits its direction, issues and pull requests are
+welcome. Please keep benchmark claims reproducible and include tests for
+behavioral changes.
+
 ## License
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE). You are free to use, copy, modify,
+merge, publish, and distribute the project under the terms of that license.
