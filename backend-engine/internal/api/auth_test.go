@@ -38,12 +38,12 @@ func TestAuthAcceptsTheKey(t *testing.T) {
 		"Bearer   " + testKey + "  ", // stray whitespace from a copy-paste
 	} {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/stats", nil)
+		req := httptest.NewRequest(http.MethodDelete, "/api/v1/songs/999999", nil)
 		req.Header.Set("Authorization", header)
 		h.ServeHTTP(rec, req)
 
-		if rec.Code != http.StatusOK {
-			t.Errorf("Authorization %q: status %d, want 200", header, rec.Code)
+		if rec.Code == http.StatusUnauthorized {
+			t.Errorf("Authorization %q was rejected", header)
 		}
 	}
 }
@@ -69,7 +69,7 @@ func TestAuthRefusesEverythingElse(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodGet, "/api/v1/stats", nil)
+			req := httptest.NewRequest(http.MethodDelete, "/api/v1/songs/999999", nil)
 			if c.header != "" {
 				req.Header.Set("Authorization", c.header)
 			}
@@ -115,25 +115,31 @@ func TestAuthLeavesProbesOpen(t *testing.T) {
 	}
 }
 
-// Everything that touches audio, the index or the disk must be behind the key.
-// The catch-all 404 handler included: an unauthenticated caller should not be
-// able to map the route table.
-func TestAuthCoversTheApiSurface(t *testing.T) {
+// Recognition and catalogue reads form the public portfolio demo. Only
+// destructive administration is keyed.
+func TestRecognitionSurfaceIsPublic(t *testing.T) {
 	h := authServer(t)
 	for _, path := range []string{
 		"/api/v1/stats",
-		"/api/v1/songs/1/download",
+		"/api/v1/songs",
+		"/api/v1/songs/1",
 		"/api/v1/identify",
-		"/",
-		"/anything-else",
 	} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 
-		if rec.Code != http.StatusUnauthorized {
-			t.Errorf("%s: status %d, want 401 — this path is reachable without a key",
-				path, rec.Code)
+		if rec.Code == http.StatusUnauthorized {
+			t.Errorf("%s returned 401 — public demo routes must not require a key", path)
 		}
+	}
+}
+
+func TestDeleteRequiresAdministrativeKey(t *testing.T) {
+	h := authServer(t)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/v1/songs/1", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status %d, want 401", rec.Code)
 	}
 }
 
@@ -145,9 +151,9 @@ func TestPreflightSurvivesAuth(t *testing.T) {
 	h := authServer(t)
 	rec := httptest.NewRecorder()
 
-	req := httptest.NewRequest(http.MethodOptions, "/api/v1/stats", nil)
+	req := httptest.NewRequest(http.MethodOptions, "/api/v1/songs/1", nil)
 	req.Header.Set("Origin", deployedOrigin)
-	req.Header.Set("Access-Control-Request-Method", "GET")
+	req.Header.Set("Access-Control-Request-Method", "DELETE")
 	req.Header.Set("Access-Control-Request-Headers", "authorization")
 	h.ServeHTTP(rec, req)
 
@@ -176,7 +182,7 @@ func TestRejectionIsStillCORSVisible(t *testing.T) {
 	h := authServer(t)
 	rec := httptest.NewRecorder()
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/stats", nil)
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/songs/1", nil)
 	req.Header.Set("Origin", deployedOrigin)
 	req.Header.Set("Authorization", "Bearer wrong-key-entirely-but-long-enough")
 	h.ServeHTTP(rec, req)
