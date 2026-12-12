@@ -166,8 +166,7 @@ export function EngineSettings({
           {confirmingDisconnect ? (
             <div className="space-y-2">
               <p className="text-[12px] text-brand-600">
-                This forgets the address and the access key on this device. Your
-                history stays.
+                This forgets the engine address on this device. Your history stays.
               </p>
               <div className="flex items-center gap-2">
                 <Button
