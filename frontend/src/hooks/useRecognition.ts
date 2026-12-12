@@ -1,194 +1,134 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RecognitionSocket, encodeFrame, type SocketStatus } from '../lib/ws';
-import type {
-  Confidence,
-  Match,
-  RecognitionPhase,
-  ServerFrame,
-} from '../lib/types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ApiError, identifyFile } from '../lib/api';
+import type { Confidence, Match, RecognitionPhase } from '../lib/types';
+import { encodeMonoWav } from '../lib/wav';
 
-/**
- * Owns the recognition socket and the phase machine around it.
- *
- * The phase is deliberately separate from the microphone's state: the mic can be
- * live while recognition is still buffering toward the engine's three-second
- * minimum, and a result can be resolved while the mic is already stopped.
- * Collapsing them into one enum is the shortcut that makes states 5 and 6 in the
- * design system impossible to render correctly.
- */
-
-/** The engine needs this much audio before a match is meaningful. */
 export const MIN_RECOGNITION_SECONDS = 3;
+export const AUTO_SUBMIT_SECONDS = 8;
 
 export interface UseRecognition {
   phase: RecognitionPhase;
   matches: Match[];
   confidence: Confidence | null;
-  /** 0..1 toward the three-second minimum; drives the buffering copy. */
   bufferedSeconds: number;
   error: string | null;
-  socketStatus: SocketStatus;
   begin: () => void;
   pushAudio: (samples: Float32Array, sampleRate: number) => void;
   end: () => void;
   reset: () => void;
 }
 
+/**
+ * Buffers a bounded microphone sample, encodes it as WAV, then reuses the same
+ * REST recognition path as file upload. WebSockets remain a future optimisation
+ * for partial results; they are not required for one-shot identification.
+ */
 export function useRecognition(): UseRecognition {
   const [phase, setPhase] = useState<RecognitionPhase>('idle');
   const [matches, setMatches] = useState<Match[]>([]);
   const [confidence, setConfidence] = useState<Confidence | null>(null);
   const [bufferedSeconds, setBufferedSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [socketStatus, setSocketStatus] = useState<SocketStatus>('closed');
 
-  const socketRef = useRef<RecognitionSocket | null>(null);
-  const samplesSentRef = useRef(0);
-  // Distinguishes "never connected" from "connected then dropped". Those need
-  // different copy and different consequences for the microphone.
-  const openedRef = useRef(false);
-  // Phase is read inside socket callbacks, which close over their creation-time
-  // value; the ref is the current one.
   const phaseRef = useRef<RecognitionPhase>('idle');
+  const chunksRef = useRef<Float32Array[]>([]);
+  const sampleRateRef = useRef(44100);
+  const sampleCountRef = useRef(0);
+  const requestRef = useRef<AbortController | null>(null);
 
   const setPhaseBoth = useCallback((next: RecognitionPhase) => {
     phaseRef.current = next;
     setPhase(next);
   }, []);
 
-  const handleFrame = useCallback(
-    (frame: ServerFrame) => {
-      switch (frame.type) {
-        case 'partial':
-          setMatches(frame.matches);
-          // A provisional result must never be allowed to look final, so the
-          // phase carries the distinction rather than leaving it to the card.
-          if (phaseRef.current !== 'resolved') setPhaseBoth('partial');
-          break;
+  const clearCapture = useCallback(() => {
+    chunksRef.current = [];
+    sampleCountRef.current = 0;
+    setBufferedSeconds(0);
+  }, []);
 
-        case 'result':
-          setMatches([frame.match]);
-          if (frame.detail) setConfidence(frame.detail);
-          setPhaseBoth('resolved');
-          break;
-
-        case 'error':
-          setError(frame.message);
-          setPhaseBoth('error');
-          break;
-      }
-    },
-    [setPhaseBoth],
-  );
-
-  const handleStatus = useCallback(
-    (status: SocketStatus) => {
-      setSocketStatus(status);
-      if (status === 'open') openedRef.current = true;
-      if (status !== 'failed' || phaseRef.current === 'idle') return;
-
-      // A socket that never opened means the engine has no streaming endpoint —
-      // it is not built until Phase 8. Capture, the spectrogram and peak
-      // detection all still work, so dropping into preview keeps the microphone
-      // usable instead of reporting it as broken.
-      //
-      // A socket that opened and *then* dropped is a genuine mid-recognition
-      // failure, and that one is an error.
-      if (!openedRef.current) {
-        setPhaseBoth('preview');
-        return;
-      }
-      setError("Lost the connection to the engine. That attempt didn't finish.");
+  const submit = useCallback(async () => {
+    const sampleRate = sampleRateRef.current;
+    const totalSamples = sampleCountRef.current;
+    if (totalSamples < sampleRate * MIN_RECOGNITION_SECONDS) {
+      setError(`Record at least ${MIN_RECOGNITION_SECONDS} seconds before stopping.`);
       setPhaseBoth('error');
-    },
-    [setPhaseBoth],
-  );
+      return;
+    }
+    if (phaseRef.current === 'analyzing') return;
 
-  const socket = useMemo(
-    () => new RecognitionSocket({ onFrame: handleFrame, onStatus: handleStatus }),
-    [handleFrame, handleStatus],
-  );
+    setPhaseBoth('analyzing');
+    const controller = new AbortController();
+    requestRef.current?.abort();
+    requestRef.current = controller;
 
-  useEffect(() => {
-    socketRef.current = socket;
-    return () => socket.close();
-  }, [socket]);
+    const wav = encodeMonoWav(chunksRef.current, sampleRate, totalSamples);
+    const recording = new File([wav], 'microphone-sample.wav', { type: 'audio/wav' });
+    try {
+      const result = await identifyFile(recording, controller.signal);
+      if (controller.signal.aborted) return;
+      setMatches(result.matches);
+      setConfidence(result.confidence);
+      setPhaseBoth(result.matches.length > 0 ? 'resolved' : 'no-match');
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setError(err instanceof ApiError ? err.message : "That recording couldn't be identified.");
+      setPhaseBoth('error');
+    } finally {
+      if (requestRef.current === controller) requestRef.current = null;
+      chunksRef.current = [];
+    }
+  }, [setPhaseBoth]);
 
   const reset = useCallback(() => {
+    requestRef.current?.abort();
+    requestRef.current = null;
     setMatches([]);
     setConfidence(null);
     setError(null);
-    setBufferedSeconds(0);
-    samplesSentRef.current = 0;
+    clearCapture();
     setPhaseBoth('idle');
-  }, [setPhaseBoth]);
+  }, [clearCapture, setPhaseBoth]);
 
   const begin = useCallback(() => {
+    requestRef.current?.abort();
+    requestRef.current = null;
     setMatches([]);
     setConfidence(null);
     setError(null);
-    setBufferedSeconds(0);
-    samplesSentRef.current = 0;
-    openedRef.current = false;
+    clearCapture();
     setPhaseBoth('buffering');
-    socketRef.current?.connect();
-  }, [setPhaseBoth]);
+  }, [clearCapture, setPhaseBoth]);
 
   const pushAudio = useCallback(
     (samples: Float32Array, sampleRate: number) => {
       const current = phaseRef.current;
-      if (current === 'idle' || current === 'resolved' || current === 'error') return;
+      if (current !== 'buffering' && current !== 'listening') return;
 
-      // In preview there is nothing listening, so encoding and queueing frames
-      // would burn CPU on a phone to fill a ring buffer that gets discarded.
-      // The analyser still feeds the spectrogram and the orb directly.
-      if (current !== 'preview') {
-        socketRef.current?.send({
-          type: 'audio',
-          data: encodeFrame(samples),
-          sampleRate,
-          channels: 1,
-        });
-      }
+      sampleRateRef.current = sampleRate;
+      const maxSamples = Math.round(sampleRate * AUTO_SUBMIT_SECONDS);
+      const remaining = maxSamples - sampleCountRef.current;
+      if (remaining <= 0) return;
 
-      samplesSentRef.current += samples.length;
-      const seconds = samplesSentRef.current / sampleRate;
+      const accepted = samples.length <= remaining ? samples.slice() : samples.slice(0, remaining);
+      chunksRef.current.push(accepted);
+      sampleCountRef.current += accepted.length;
+      const seconds = sampleCountRef.current / sampleRate;
       setBufferedSeconds(seconds);
 
-      // Crossing the minimum is what turns "Listening…" from a promise into a
-      // state where a partial result is worth showing.
       if (current === 'buffering' && seconds >= MIN_RECOGNITION_SECONDS) {
         setPhaseBoth('listening');
       }
-      return;
+      if (sampleCountRef.current >= maxSamples) void submit();
     },
-    [setPhaseBoth],
+    [setPhaseBoth, submit],
   );
 
   const end = useCallback(() => {
-    const current = phaseRef.current;
-    socketRef.current?.close();
+    if (phaseRef.current === 'buffering' || phaseRef.current === 'listening') void submit();
+  }, [submit]);
 
-    // Stopping before the engine committed to a match is a no-match, not a
-    // silent return to idle: the user asked a question and deserves an answer.
-    if (current === 'buffering' || current === 'listening' || current === 'partial') {
-      setPhaseBoth('no-match');
-      return;
-    }
-    // Preview never asked a question, so it has no answer to give.
-    if (current === 'preview') setPhaseBoth('idle');
-  }, [setPhaseBoth]);
+  useEffect(() => () => requestRef.current?.abort(), []);
 
-  return {
-    phase,
-    matches,
-    confidence,
-    bufferedSeconds,
-    error,
-    socketStatus,
-    begin,
-    pushAudio,
-    end,
-    reset,
-  };
+  return { phase, matches, confidence, bufferedSeconds, error, begin, pushAudio, end, reset };
 }
