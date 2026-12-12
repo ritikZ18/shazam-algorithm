@@ -15,7 +15,6 @@ linters:
     - ineffassign
     - staticcheck
     - unused
-    - gosimple
     - bodyclose
     - errorlint     # %v where %w was meant, and == comparisons on wrapped errors
     - misspell
