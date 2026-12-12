@@ -7,6 +7,8 @@ package config
 
 import (
 	"fmt"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -255,6 +257,18 @@ func Load() (Config, error) {
 		IdleTimeout:     e.duration("SERVER_IDLE_TIMEOUT", c.Server.IdleTimeout),
 		ShutdownTimeout: e.duration("SERVER_SHUTDOWN_TIMEOUT", c.Server.ShutdownTimeout),
 		MaxUploadBytes:  e.bytes("SERVER_MAX_UPLOAD_BYTES", c.Server.MaxUploadBytes),
+	}
+	// Render, Railway, Fly and similar platforms expose the assigned listener
+	// through the conventional PORT variable. SHAZAM_PORT still wins locally.
+	if os.Getenv("SHAZAM_PORT") == "" {
+		if raw := strings.TrimSpace(os.Getenv("PORT")); raw != "" {
+			port, err := strconv.Atoi(raw)
+			if err != nil {
+				e.errs = append(e.errs, fmt.Errorf("PORT: %w", err))
+			} else {
+				c.Server.Port = port
+			}
+		}
 	}
 
 	c.Storage = Storage{
