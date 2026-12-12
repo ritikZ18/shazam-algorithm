@@ -114,7 +114,7 @@ type confidenceDTO struct {
 }
 
 type identifyResponse struct {
-	Matches    []matchDTO   `json:"matches"`
+	Matches    []matchDTO    `json:"matches"`
 	Confidence confidenceDTO `json:"confidence"`
 }
 
