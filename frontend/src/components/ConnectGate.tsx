@@ -3,11 +3,8 @@ import { Button } from './Button';
 import { Icon } from './Icon';
 import {
   buildDefaultEngineUrl,
-  engineKey,
   engineUrl,
-  hasEngineKey,
   isValidEngineUrl,
-  setEngineKey,
   setEngineUrl,
 } from '../lib/engine-url';
 
@@ -36,8 +33,6 @@ export function ConnectGate({
   onOpenTheme: () => void;
 }) {
   const [url, setUrl] = useState(engineUrl());
-  const [key, setKey] = useState(engineKey());
-  const [showKey, setShowKey] = useState(false);
   const [invalid, setInvalid] = useState<string | null>(null);
   const [attempted, setAttempted] = useState(false);
 
@@ -52,7 +47,6 @@ export function ConnectGate({
     }
     setInvalid(null);
     setEngineUrl(url);
-    setEngineKey(key);
     setAttempted(true);
     onConnect();
   };
@@ -61,26 +55,54 @@ export function ConnectGate({
 
   return (
     <div className="page-wash flex min-h-dvh flex-col items-center justify-center px-5 py-10">
-      <div className="glass-lg w-full max-w-md rounded-[22px] p-6 motion-safe:animate-sheet-enter">
+      <div className="glass-lg w-full max-w-lg overflow-hidden rounded-[26px] p-6 motion-safe:animate-sheet-enter sm:p-8">
+        <div className="mb-6 flex flex-wrap gap-2" aria-label="Recognition pipeline">
+          {['FFT spectrum', 'Peak constellation', 'Landmark hashes', 'Offset voting'].map(
+            (step, index) => (
+              <span
+                key={step}
+                className="rounded-full border border-brand-600/15 bg-white/55 px-2.5 py-1
+                           font-mono text-[10px] tracking-[0.02em] text-brand-600"
+              >
+                {String(index + 1).padStart(2, '0')} · {step}
+              </span>
+            ),
+          )}
+        </div>
         <div className="flex items-center gap-3">
           <span className="grad-brand grid size-10 shrink-0 place-items-center rounded-lg text-white">
             <Icon name="wave" size={20} />
           </span>
           <div>
             <h1 className="text-[23px] font-semibold tracking-[-0.015em] text-brand-900">
-              Engine
+              SignalIndex
             </h1>
-            <p className="text-[13px] text-brand-600">Connect to a recognition engine</p>
+            <p className="text-[13px] text-brand-600">Audio fingerprinting, visualized</p>
           </div>
         </div>
 
         <p className="mt-4 text-[13px] leading-relaxed text-brand-600">
-          This page is the interface. The engine that does the listening runs
-          separately — on your own machine, or wherever you have pointed it.
+          Identify a short recording and inspect the same signal-processing stages
+          used to find it: spectrum, spectral peaks, landmark hashes and temporal
+          alignment.
         </p>
 
-        <div className="mt-5 space-y-3">
-          <div>
+        <div className="mt-5 rounded-xl border border-brand-600/12 bg-white/45 p-3">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-brand-600">
+              Recognition engine
+            </span>
+            <span className="flex items-center gap-1.5 text-[11px] text-brand-600">
+              <span className={`size-1.5 rounded-full ${checking ? 'animate-pulse bg-[var(--color-warn)]' : error ? 'bg-[var(--color-bad)]' : 'bg-[var(--color-ok)]'}`} />
+              {checking ? 'Waking up' : error ? 'Needs attention' : 'Ready'}
+            </span>
+          </div>
+          <p className="mt-1 truncate font-mono text-[11px] text-brand-400">{url}</p>
+        </div>
+
+        <details className="mt-4 text-[12px] text-brand-600">
+          <summary className="cursor-pointer font-medium">Advanced engine address</summary>
+          <div className="mt-3">
             <label
               htmlFor="gate-url"
               className="text-[11px] font-medium tracking-[0.02em] text-brand-600"
@@ -114,44 +136,7 @@ export function ConnectGate({
               </p>
             )}
           </div>
-
-          <div>
-            <label
-              htmlFor="gate-key"
-              className="text-[11px] font-medium tracking-[0.02em] text-brand-600"
-            >
-              Access key
-              <span className="ml-1 font-normal text-brand-400">
-                — leave blank if the engine has none
-              </span>
-            </label>
-            <div className="relative mt-1">
-              <input
-                id="gate-key"
-                value={key}
-                onChange={(e) => setKey(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && connect()}
-                // Typed on a phone, so the keyboard must not "helpfully" mangle it.
-                type={showKey ? 'text' : 'password'}
-                autoCapitalize="off"
-                autoCorrect="off"
-                spellCheck={false}
-                autoComplete="current-password"
-                placeholder="••••••••"
-                className="w-full rounded-md border border-brand-600/25 bg-white/80
-                           py-2.5 pr-20 pl-3 font-mono text-[13px] text-brand-900
-                           placeholder:text-brand-300"
-              />
-              <button
-                type="button"
-                onClick={() => setShowKey((s) => !s)}
-                className="absolute inset-y-0 right-0 px-3 text-[12px] font-medium text-brand-600"
-              >
-                {showKey ? 'Hide' : 'Show'}
-              </button>
-            </div>
-          </div>
-        </div>
+        </details>
 
         {invalid && (
           <p id="gate-url-error" role="alert" className="mt-3 text-[12px] text-[#B91C1C]">
@@ -176,7 +161,7 @@ export function ConnectGate({
           ) : (
             <>
               <Icon name="wave" size={16} />
-              Connect
+              {error ? 'Retry connection' : 'Open recognition lab'}
             </>
           )}
         </Button>
@@ -205,9 +190,7 @@ export function ConnectGate({
 
       <div className="mt-5 flex flex-col items-center gap-3">
         <p className="text-center text-[11px] text-brand-400">
-          {hasEngineKey()
-            ? 'A key is stored on this device.'
-            : 'No key stored on this device.'}
+          Public demo · no account or access code required
         </p>
         <button
           type="button"
